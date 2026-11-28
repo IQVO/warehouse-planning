@@ -1,0 +1,20 @@
+{
+  "name": "com.warehouse.wes/warehouse-planning",
+  "version": "2.0.5",
+  "title": "Warehouse Planning MCP",
+  "description": "Process and process-path capacity, normalisation across native units, and forward-looking capacity shortage detection.",
+  "websiteUrl": "https://iqvo.github.io/warehouse-planning/",
+  "repository": {
+    "url": "https://github.com/IQVO/warehouse-planning",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "http://localhost:8010/api/mcp/warehouse-planning",
+      "protocolVersions": [
+        "2025-11-25"
+      ]
+    }
+  ]
+}
