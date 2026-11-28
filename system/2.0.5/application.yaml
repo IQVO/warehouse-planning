@@ -1,0 +1,36 @@
+# warehouse-planning 2.0.5 (v2.0.5, 239e306) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/application/v1
+application:
+  id: warehouse-planning
+  name: Warehouse Planning
+  kind: bounded-context
+  version: 2.0.5
+  description: Warehouse Planning — capacity planning (process-path capacity, capacity plans, shortage
+    detection); consumes labor and storage capacity events, publishes CapacityPlan events
+  repository: https://github.com/IQVO/warehouse-planning
+  owners:
+  - claudioed
+  lifecycle: production
+subdomain:
+  id: wes
+  name: WES
+  summary: 'Warehouse Execution System: planning, releasing and executing work on the floor.'
+boundedContext:
+  id: warehouse-planning
+  name: Warehouse Planning
+  classification: Core
+  tier: WES, capacity planning
+  purpose: Process and process-path capacity, normalisation across native units, and forward-looking capacity
+    shortage detection.
+  publishes:
+  - warehouse.warehouse-planning.analytics
+  - warehouse.warehouse-planning.events
+tags:
+- capacity-plan
+- process-capacity
+- process-path
+- station-capacity
+- demand
+- report
+assets: system-assets.yaml
+interactions: interactions.yaml

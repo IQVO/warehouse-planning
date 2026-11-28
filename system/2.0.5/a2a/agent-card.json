@@ -1,0 +1,62 @@
+{
+  "supportedInterfaces": [
+    {
+      "url": "http://warehouse-planning-a2a.warehouse-systems.svc.cluster.local:8093/",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "application/json",
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "application/json",
+    "text/plain"
+  ],
+  "description": "Warehouse Planning agent for the Warehouse Execution System: answers whether a registered process path can clear work at a location in a time window (its end-to-end ORDER/HOUR capacity and the bottleneck step) and evaluates the demand assigned to that window against it, recording a DRAFT capacity plan with the shortage. It answers from this context's own capacity registrations and demand read model; it never publishes a plan, registers capacities or reads another context.",
+  "name": "warehouse-planning",
+  "provider": {
+    "organization": "IQVO",
+    "url": "https://github.com/IQVO/warehouse-planning"
+  },
+  "skills": [
+    {
+      "description": "Read: the end-to-end capacity of one registered process path at one location for [windowStart, windowEnd) in ORDER per HOUR, the bottleneck step and the constraint binding it, each step's own rate and the composition warnings. A registered capacity window applies when it COVERS the requested window, not only when equal. unitsPerOrder / packagesPerOrder are the workload conversion factors and are required when a step is measured in UNIT / PACKAGE. Windows are RFC3339 timestamps. Persists nothing.",
+      "examples": [
+        "{\"skill\":\"path_capacity\",\"arguments\":{\"pathId\":\"tote-path\",\"location\":\"FC01\",\"windowStart\":\"2026-10-05T08:00:00Z\",\"windowEnd\":\"2026-10-05T16:00:00Z\",\"unitsPerOrder\":2.5,\"packagesPerOrder\":1}}"
+      ],
+      "id": "path_capacity",
+      "inputModes": [
+        "application/json"
+      ],
+      "name": "Capacity of a process path in a window",
+      "tags": [
+        "planning",
+        "capacity",
+        "read"
+      ]
+    },
+    {
+      "description": "Write: evaluates the demand assigned to a window against a process path's capacity and records a DRAFT capacity plan (capacity over the window, shortage, bottleneck), exactly as the REST and MCP create-plan operation does, and stores its CapacityPlanCreated CloudEvents in the transactional outbox. assignedDemand (ORDERS, 0 is a real figure) is optional: when omitted the demand is the number of orders order-management has promised at the location in the window, and the call is rejected (nothing written) when there are none. siteId is the REQUIRED canonical site code. The plan is NOT published by this skill. NOT idempotent: every accepted call records a new plan, so a caller must not blindly retry an ambiguous failure.",
+      "examples": [
+        "{\"skill\":\"evaluate_capacity_plan\",\"arguments\":{\"warehouseId\":\"WH-1\",\"siteId\":\"SIM1\",\"location\":\"FC01\",\"pathId\":\"tote-path\",\"windowStart\":\"2026-10-05T08:00:00Z\",\"windowEnd\":\"2026-10-05T16:00:00Z\",\"assignedDemand\":12000,\"unitsPerOrder\":2.5,\"packagesPerOrder\":1}}"
+      ],
+      "id": "evaluate_capacity_plan",
+      "inputModes": [
+        "application/json"
+      ],
+      "name": "Evaluate assigned demand against a path's capacity",
+      "tags": [
+        "planning",
+        "capacity-plan",
+        "write"
+      ]
+    }
+  ],
+  "version": "239e306-arm64"
+}
