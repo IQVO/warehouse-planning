@@ -10,3 +10,4 @@ coverage.out
 /mcp
 /planning-projector
 /planning-reports
+node_modules/

@@ -58,9 +58,10 @@ func createTopic(t *testing.T, brokers []string, topic string) {
 func publishMessages(t *testing.T, brokers []string, topic string, msgs ...kafkago.Message) {
 	t.Helper()
 	w := &kafkago.Writer{
-		Addr:     kafkago.TCP(brokers...),
-		Topic:    topic,
-		Balancer: &kafkago.LeastBytes{},
+		RequiredAcks: kafkago.RequireOne,
+		Addr:         kafkago.TCP(brokers...),
+		Topic:        topic,
+		Balancer:     &kafkago.LeastBytes{},
 	}
 	defer func() { _ = w.Close() }()
 
