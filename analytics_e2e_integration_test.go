@@ -221,7 +221,7 @@ func TestAnalyticsReadSide_EndToEnd(t *testing.T) {
 	}
 
 	// ---- the topic also carries messages the projector must survive ----
-	producer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: analyticsTopic, BatchTimeout: 10 * time.Millisecond}
+	producer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: analyticsTopic, BatchTimeout: 10 * time.Millisecond}
 	t.Cleanup(func() { _ = producer.Close() })
 	legacy := []byte(`{"event_id":"e-1","event_type":"CapacityPlanPublished","occurred_at":"2026-10-05T08:00:00Z","payload":{"plan_id":"x"}}`)
 	unknown := hand(t, "evt-unknown", "com.warehouse.wes.warehouse-planning.capacityplan.SomethingNew", "plan-u", at(5, 11, 0), map[string]any{"plan_id": "plan-u"})
