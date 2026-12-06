@@ -14,6 +14,10 @@ import (
 	"github.com/claudioed/warehouse-planning/internal/domain/processcapacity"
 )
 
+// healthzPath is the kubelet liveness probe route, excluded from spans and the
+// request-duration histogram (probes must not emit telemetry samples).
+const healthzPath = "/healthz"
+
 // Server holds every use case + read port the HTTP adapter depends on.
 type Server struct {
 	RegisterProcessCapacityConstraint *usecases.RegisterProcessCapacityConstraint
@@ -130,10 +134,24 @@ const defaultCORSAllowedOrigins = "http://localhost:5173"
 func NewRouter(s *Server) http.Handler {
 	r := chi.NewRouter()
 
-	r.Use(otelchi.Middleware(DefaultServiceName, otelchi.WithChiRoutes(r)))
+	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
+	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
+	// traces free of health-check noise.
+	r.Use(otelchi.Middleware(DefaultServiceName, otelchi.WithChiRoutes(r),
+		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
 	// Emits http.server.request.duration (seconds) per OTel HTTP semantic
 	// conventions; no hand-rolled histogram needed.
-	r.Use(otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(DefaultServiceName)))
+	requestDuration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(DefaultServiceName))
+	r.Use(func(next http.Handler) http.Handler {
+		instrumented := requestDuration(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == healthzPath {
+				next.ServeHTTP(w, req)
+				return
+			}
+			instrumented.ServeHTTP(w, req)
+		})
+	})
 
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   corsAllowedOrigins(),
