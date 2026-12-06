@@ -57,8 +57,28 @@ out. The architecture fitness test `TestMCPOptionalToolInputsCarryOmitempty`
 a tool input whose `jsonschema` description says "optional" or "omitted" lacks
 it.
 
-Fourteen tools in total; `maxTools` in
-`internal/adapters/inbound/mcp/governance_test.go` pins the budget at 14 (ADR 0017 added three).
+Thirteen tools in total; `maxTools` in
+`internal/adapters/inbound/mcp/governance_test.go` pins the budget at 13 (ADR 0017 added three,
+ADR 0025 stage 2 retired `register_process_path`).
+
+## Authority levels (AS-1)
+
+Every tool declares exactly one agent authority level in its `tools/list`
+`_meta` under `com.warehouse/authority`
+([ADR 0027](/docs/adr/0027-agent-authority-levels)): **L1** reads facts,
+**L2** recommends without changing state, **L3** changes state. The level is a
+declaration for callers and reviewers, not access control (the surface stays
+unauthenticated). `TestEveryAgentToolDeclaresAuthority`
+(`internal/adapters/inbound/mcp/authority_fitness_test.go`) lists every tool
+over the real handler and fails when one has no level, an unknown level, a
+write (`readOnlyHint: false`) that is not L3, or a read that is not L1/L2; the
+golden `testdata/tool_registry.golden.json` pins each tool's `_meta`.
+
+| Level | Tools |
+| --- | --- |
+| L1 | `get_effective_process_capacity`, `get_process_path_capacity`, `get_capacity_plan`, `list_station_standards`, `get_storage_capacity`, `get_expected_demand`, `get_inbound_demand`, `get_capacity_plan_variance` |
+| L2 | none |
+| L3 | `register_process_capacity_constraint`, `create_capacity_plan`, `publish_capacity_plan`, `declare_station_standard`, `declare_inbound_labour_standard` |
 
 ## Errors
 

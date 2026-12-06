@@ -89,7 +89,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillPathCapacity,
 				Name:        "Capacity of a process path in a window",
 				Description: "Read: the end-to-end capacity of one registered process path at one location for [windowStart, windowEnd) in ORDER per HOUR, the bottleneck step and the constraint binding it, each step's own rate and the composition warnings. A registered capacity window applies when it COVERS the requested window, not only when equal. unitsPerOrder / packagesPerOrder are the workload conversion factors and are required when a step is measured in UNIT / PACKAGE. Windows are RFC3339 timestamps. Persists nothing.",
-				Tags:        []string{"planning", "capacity", "read"},
+				Tags:        []string{"planning", "capacity", "read", "authority:L1"},
 				InputModes:  []string{contentTypeJSON},
 				Examples: []string{
 					`{"skill":"path_capacity","arguments":{"pathId":"tote-path","location":"FC01","windowStart":"2026-10-05T08:00:00Z","windowEnd":"2026-10-05T16:00:00Z","unitsPerOrder":2.5,"packagesPerOrder":1}}`,
@@ -99,7 +99,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillEvaluateCapacityPlan,
 				Name:        "Evaluate assigned demand against a path's capacity",
 				Description: "Write: evaluates the demand assigned to a window against a process path's capacity and records a DRAFT capacity plan (capacity over the window, shortage, bottleneck), exactly as the REST and MCP create-plan operation does, and stores its CapacityPlanCreated CloudEvents in the transactional outbox. assignedDemand (ORDERS, 0 is a real figure) is optional: when omitted the demand is the number of orders order-management has promised at the location in the window, and the call is rejected (nothing written) when there are none. siteId is the REQUIRED canonical site code. The plan is NOT published by this skill. NOT idempotent: every accepted call records a new plan, so a caller must not blindly retry an ambiguous failure.",
-				Tags:        []string{"planning", "capacity-plan", "write"},
+				Tags:        []string{"planning", "capacity-plan", "write", "authority:L3"},
 				InputModes:  []string{contentTypeJSON},
 				Examples: []string{
 					`{"skill":"evaluate_capacity_plan","arguments":{"warehouseId":"WH-1","siteId":"SIM1","location":"FC01","pathId":"tote-path","windowStart":"2026-10-05T08:00:00Z","windowEnd":"2026-10-05T16:00:00Z","assignedDemand":12000,"unitsPerOrder":2.5,"packagesPerOrder":1}}`,
