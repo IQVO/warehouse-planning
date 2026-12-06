@@ -11,6 +11,8 @@ and the requirement side: the `WorkloadForecast` and `LabourPlan` aggregates
 of labor-performance's labour standards (ADR 0022).
 Study project: not production software.
 
+Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/authority` _meta / `authority:L<n>` skill tag; L1 read, L2 recommend, L3 write - ADR 0027).
+
 ## Hard rules (each one cost an incident or is fitness-tested)
 
 1. **Hexagonal dependency rule.** `internal/domain` depends on nothing internal
