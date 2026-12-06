@@ -41,6 +41,7 @@ decision amends or supersedes an earlier one by its own ADR.
 | [0024](0024-forecast-demand-and-plan-scenarios.md) | `demand_source: forecast` on capacity plans; several drafts per window are scenarios; publishing supersedes the previously published plan (`CapacityPlanSuperseded`); side-by-side comparison read | Accepted (2026-11-18). Implemented in full (#151, #153) |
 | [0025](0025-process-flows-from-process-path-management.md) | process-path-management's `ProcessFlow` (its ADR 0042) replaces locally declared process paths through a strangler; the Separate Ways edge of ADR 0001 becomes customer/supplier with an ACL | Accepted (2026-11-18). Supersedes the process-path-management part of the ADR 0001 Addendum on implementation |
 | [0026](0026-idempotency-replay-classes.md) | Every problem type has one idempotency replay class (FINAL, OUTCOME, RETRYABLE) declared on its catalogue entry; a RETRYABLE refusal is not stored and its key is released; no entry is OUTCOME today | Accepted (2026-11-23). Amends decision 2 of ADR 0019 (which 4xx are stored) |
+| [0027](0027-agent-authority-levels.md) | Agent authority levels on every MCP tool and A2A skill (AS-1): `com.warehouse/authority` `_meta` per tool, `authority:L<n>` tag per skill; 8 MCP reads and `path_capacity` L1, 5 MCP writes and `evaluate_capacity_plan` L3 (it stores a DRAFT plan), no L2, no L4 | Accepted (2026-12-06). Additive |
 
-All twenty-six are Accepted; none is Superseded as a whole (ADR 0017 is superseded in part by ADR 0020). Where a page in the
+All twenty-seven are Accepted; none is Superseded as a whole (ADR 0017 is superseded in part by ADR 0020). Where a page in the
 main documentation states a rule, it links the ADR that decided it.
