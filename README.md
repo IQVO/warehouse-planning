@@ -431,7 +431,7 @@ python3 charts/warehouse-planning/tests/test_service_selectors.py
 ```
 
 `helm-lint` in CI runs `ct lint --charts charts/warehouse-planning`; the
-`chart-tests` job runs the Python wiring tests. The kind cluster is wired by
+`chart-tests` job runs the Python wiring tests. The k3s cluster is wired by
 `warehouse-infra` (`local.services`); ArgoCD deploys the chart from this
 repo's `develop`.
 

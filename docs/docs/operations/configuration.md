@@ -41,7 +41,7 @@ The OTel environment is rendered on all four backend Deployments
 `OTEL_EXPORTER_OTLP_ENDPOINT` from `otel.endpoint` (default
 `otel-collector.observability.svc.cluster.local:4317`, the in-cluster
 Collector) while `otel.enabled` (default `true`). `warehouse-infra` sets none
-of them for this service, so the chart defaults apply in the kind cluster.
+of them for this service, so the chart defaults apply in the k3s cluster.
 
 ## `cmd/api` (REST, Kafka consumers, outbox relay)
 
@@ -50,7 +50,7 @@ of them for this service, so the chart defaults apply in the kind cluster.
 | `HTTP_ADDR` | `:8080` | no | Listen address of the REST server. | `config.httpAddr` | `cmd/api/main.go` |
 | `LOG_LEVEL` | `info` | no | `debug`, `info`, `warn` (or `warning`) or `error`, case-insensitive. Any other value means `info`. Logs are JSON on stdout. | `config.logLevel` | `cmd/api/main.go` |
 | `DATABASE_URL` | none | **yes** | Postgres DSN of the OLTP database (pgxpool). Unset is a boot error (`DATABASE_URL is required: ...`); there is no in-memory mode ([ADR 0016](/docs/adr/0016-postgres-and-kafka-are-the-only-runtime)). The chart refuses to render without `database.url` or `database.existingSecret`. | `database.url` / `database.existingSecret` + `database.existingSecretKey` | `cmd/api/runtime.go` |
-| `MIGRATIONS_DATABASE_URL` | the value of `DATABASE_URL` | no | DSN used **only** by the golang-migrate step at boot. In the kind cluster `DATABASE_URL` goes through PgBouncer (transaction pooling), which cannot hold golang-migrate's session-scoped `pg_advisory_lock`, so this one is a direct Postgres DSN ([ADR 0010](/docs/adr/0010-migrations-over-direct-connection)). The runtime pool never uses it. | `database.migrationsExistingSecretKey` (rendered with `optional: true`) | `cmd/api/main.go` |
+| `MIGRATIONS_DATABASE_URL` | the value of `DATABASE_URL` | no | DSN used **only** by the golang-migrate step at boot. In the k3s cluster `DATABASE_URL` goes through PgBouncer (transaction pooling), which cannot hold golang-migrate's session-scoped `pg_advisory_lock`, so this one is a direct Postgres DSN ([ADR 0010](/docs/adr/0010-migrations-over-direct-connection)). The runtime pool never uses it. | `database.migrationsExistingSecretKey` (rendered with `optional: true`) | `cmd/api/main.go` |
 | `MIGRATIONS_PATH` | `internal/adapters/outbound/postgres/migrations` | no | Directory of the OLTP `*.up.sql` files, relative to the working directory. The image copies them to `/app/migrations`. | `config.migrationsPath` (`migrations`) | `cmd/api/main.go` |
 | `KAFKA_BROKERS` | none | **yes** | Comma-separated broker list (each entry trimmed, empty entries dropped). Unset or blank is a boot error (`KAFKA_BROKERS is required: ...`). It feeds the seven consumers, the outbox relay and the `/readyz` broker check. | `kafka.brokers` (required; a legacy `kafka.enabled: true` still renders, `false` is refused) | `cmd/api/runtime.go` |
 | `LABOR_CAPACITY_CONSUMER_GROUP` | none | **yes** | Consumer group of the labor consumer on `warehouse.workforce.events`. The same consumer registers the LABOR constraint and, for a line with a `shift_id`, records the committed heads that the labour plan drift compares ([ADR 0023](/docs/adr/0023-workload-forecast-and-labour-plan-move-here) decision 3); there is no separate drift consumer or group. No default on purpose, so that a local process never joins the live group; unset is a boot error. | `config.laborCapacityConsumerGroup` (required) | `cmd/api/runtime.go` |
