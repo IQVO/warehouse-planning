@@ -182,6 +182,7 @@ func (d Deps) registerInboundObservedTools(server *mcp.Server, idempotent func(b
 				"The inbound labour minutes are a planning standard owned by this context: without one, dock appointments are recorded but contribute NO demand and create_capacity_plan warns 'inbound standard missing' (no default number is ever guessed). " +
 				"Writes the standard; declaring an existing location/path_id replaces it.",
 			Annotations: idempotent(true),
+			Meta:        authorityMeta(authorityL3),
 		}, d.declareInboundLabourStandard)
 	}
 	if d.GetInboundDemand != nil {
@@ -192,6 +193,7 @@ func (d Deps) registerInboundObservedTools(server *mcp.Server, idempotent func(b
 				"labour_minutes = what the standard declared for path_id attributes to them (0 and standard_missing true when none is declared), average_heads = labour_minutes over the window length, and as_of = the time of the newest dock-appointment event the site's model reflects (null when none). " +
 				"Each appointment is attributed to the site_id of its events, so location is that site code. Read-only.",
 			Annotations: readOnly,
+			Meta:        authorityMeta(authorityL1),
 		}, d.getInboundDemand)
 	}
 	if d.GetCapacityPlanVariance != nil {
@@ -201,6 +203,7 @@ func (d Deps) registerInboundObservedTools(server *mcp.Server, idempotent func(b
 				"Advisory only: it never changes a planned capacity or the plan. The comparison needs tasks_per_order (tasks are not orders); without it comparable is false and the reason says so. " +
 				"has_data false means nothing was observed, not zero throughput. Read-only.",
 			Annotations: readOnly,
+			Meta:        authorityMeta(authorityL1),
 		}, d.getCapacityPlanVariance)
 	}
 }

@@ -1,0 +1,437 @@
+# Interactions of warehouse-planning (STANDARD.md Part B): every call this
+# context MAKES (technology + operation + business) and every event it
+# consumes (subscriptions).
+#
+# Outbound rest / mcp / a2a interactions: NONE, by Hard rule 5 (no live
+# cross-context calls; ADR 0001/0004/0022/0025). Cross-context facts arrive
+# only as events (see subscriptions). The only invocation technology this
+# context uses is event.publish, through the transactional outbox drained by
+# the cmd/api relay.
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+interactions:
+
+  # --- CreateCapacityPlan
+  - id: create-capacity-plan-publish-capacity-plan-created
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanCreated }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-evaluation
+      useCase: CreateCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: createCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: create_capacity_plan, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: evaluate_capacity_plan, actor: agent:a2a-client }
+      purpose: Announce a DRAFT plan and its computed shortage for the assigned demand.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: create-capacity-plan-publish-capacity-plan-created-analytics
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveCapacityPlanAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.analytics, type: com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanCreated }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-evaluation
+      useCase: CreateCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: createCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: create_capacity_plan, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: evaluate_capacity_plan, actor: agent:a2a-client }
+      purpose: Analytics copy of CapacityPlanCreated for the reports read model and the data platform.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- PublishCapacityPlan
+  - id: publish-capacity-plan-publish-capacity-plan-published
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanPublished }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-publication
+      useCase: PublishCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: publishCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: publish_capacity_plan, actor: agent:mcp-client }
+      purpose: Make the plan the committed capacity answer for its site, location, path and window.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: publish-capacity-plan-publish-capacity-plan-published-analytics
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveCapacityPlanAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.analytics, type: com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanPublished }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-publication
+      useCase: PublishCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: publishCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: publish_capacity_plan, actor: agent:mcp-client }
+      purpose: Analytics copy of CapacityPlanPublished for the reports read model and the data platform.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: publish-capacity-plan-publish-capacity-shortage-detected
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.capacityplan.CapacityShortageDetected }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-publication
+      useCase: PublishCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: publishCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: publish_capacity_plan, actor: agent:mcp-client }
+      purpose: Warn downstream planning that published demand exceeds path capacity over the window.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: publish-capacity-plan-publish-capacity-shortage-detected-analytics
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveCapacityPlanAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.analytics, type: com.warehouse.wes.warehouse-planning.capacityplan.CapacityShortageDetected }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-publication
+      useCase: PublishCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: publishCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: publish_capacity_plan, actor: agent:mcp-client }
+      purpose: Analytics copy of CapacityShortageDetected for the reports read model and the data platform.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: publish-capacity-plan-publish-bottleneck-detected
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.capacityplan.BottleneckDetected }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-publication
+      useCase: PublishCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: publishCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: publish_capacity_plan, actor: agent:mcp-client }
+      purpose: Name the path step that limits end-to-end flow of a short plan.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: publish-capacity-plan-publish-bottleneck-detected-analytics
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveCapacityPlanAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.analytics, type: com.warehouse.wes.warehouse-planning.capacityplan.BottleneckDetected }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-publication
+      useCase: PublishCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: publishCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: publish_capacity_plan, actor: agent:mcp-client }
+      purpose: Analytics copy of BottleneckDetected for the reports read model and the data platform.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: publish-capacity-plan-publish-capacity-plan-superseded
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanSuperseded }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-publication
+      useCase: PublishCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: publishCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: publish_capacity_plan, actor: agent:mcp-client }
+      purpose: Retire the previous published plan of the same key (ADR 0024).
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: publish-capacity-plan-publish-capacity-plan-superseded-analytics
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveCapacityPlanAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.analytics, type: com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanSuperseded }
+    business:
+      capability: planning.capacity-plan
+      process: capacity-plan-publication
+      useCase: PublishCapacityPlan
+      triggers:
+        - { kind: api, via: rest, ref: publishCapacityPlan, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: publish_capacity_plan, actor: agent:mcp-client }
+      purpose: Analytics copy of CapacityPlanSuperseded for the reports read model and the data platform.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- RegisterProcessCapacityConstraint
+  - id: register-process-capacity-constraint-publish-process-capacity-registered
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.processcapacity.ProcessCapacityRegistered }
+    business:
+      capability: planning.process-capacity
+      process: capacity-registration
+      useCase: RegisterProcessCapacityConstraint
+      triggers:
+        - { kind: api, via: rest, ref: registerProcessCapacityConstraint, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: register_process_capacity_constraint, actor: agent:mcp-client }
+        - { kind: event, ref: com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted, actor: system }
+      purpose: Record that a process at a location now has a capacity.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: register-process-capacity-constraint-publish-process-capacity-changed
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.processcapacity.ProcessCapacityChanged }
+    business:
+      capability: planning.process-capacity
+      process: capacity-registration
+      useCase: RegisterProcessCapacityConstraint
+      triggers:
+        - { kind: api, via: rest, ref: registerProcessCapacityConstraint, actor: human:capacity-planner }
+        - { kind: api, via: mcp, ref: register_process_capacity_constraint, actor: agent:mcp-client }
+        - { kind: event, ref: com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted, actor: system }
+      purpose: Record that a registration moved the effective rate of a process capacity.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ReceiveWorkloadForecast
+  - id: receive-workload-forecast-publish-workload-forecast-received
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.workloadforecast.WorkloadForecastReceived }
+    business:
+      capability: planning.labour-requirement
+      process: labour-requirement-planning
+      useCase: ReceiveWorkloadForecast
+      triggers:
+        - { kind: api, via: rest, ref: receiveWorkloadForecast, actor: human:capacity-planner }
+      purpose: Replace the CPT buckets of a (site, path) workload forecast.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: receive-workload-forecast-publish-workload-forecast-received-analytics
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveCapacityPlanAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.analytics, type: com.warehouse.wes.warehouse-planning.workloadforecast.WorkloadForecastReceived }
+    business:
+      capability: planning.labour-requirement
+      process: labour-requirement-planning
+      useCase: ReceiveWorkloadForecast
+      triggers:
+        - { kind: api, via: rest, ref: receiveWorkloadForecast, actor: human:capacity-planner }
+      purpose: Analytics copy of WorkloadForecastReceived for the reports read model and the data platform.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CommitLabourPlan
+  - id: commit-labour-plan-publish-labour-plan-committed
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.labourplan.LabourPlanCommitted }
+    business:
+      capability: planning.labour-requirement
+      process: labour-requirement-planning
+      useCase: CommitLabourPlan
+      triggers:
+        - { kind: api, via: rest, ref: commitLabourPlan, actor: human:capacity-planner }
+      purpose: Tell workforce planning the heads a path needs for one shift at one site.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: commit-labour-plan-publish-labour-plan-committed-analytics
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveCapacityPlanAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.analytics, type: com.warehouse.wes.warehouse-planning.labourplan.LabourPlanCommitted }
+    business:
+      capability: planning.labour-requirement
+      process: labour-requirement-planning
+      useCase: CommitLabourPlan
+      triggers:
+        - { kind: api, via: rest, ref: commitLabourPlan, actor: human:capacity-planner }
+      purpose: Analytics copy of LabourPlanCommitted for the reports read model and the data platform.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- RecordShiftCommitment
+  - id: record-shift-commitment-publish-labour-plan-drift-detected
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.labourplan.LabourPlanDriftDetected }
+    business:
+      capability: planning.labour-requirement
+      process: labour-plan-drift-detection
+      useCase: RecordShiftCommitment
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted, actor: system }
+      purpose: Flag that the heads workforce-management committed differ from the labour plan.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: record-shift-commitment-publish-labour-plan-drift-detected-analytics
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveCapacityPlanAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.analytics, type: com.warehouse.wes.warehouse-planning.labourplan.LabourPlanDriftDetected }
+    business:
+      capability: planning.labour-requirement
+      process: labour-plan-drift-detection
+      useCase: RecordShiftCommitment
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted, actor: system }
+      purpose: Analytics copy of LabourPlanDriftDetected for the reports read model and the data platform.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+subscriptions:
+  - id: consume-workforce-management-shift-plan-committed
+    operation:
+      asset: workforce-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/workforce-management.asyncapi.yaml
+      id: consumeWorkforceEvents
+      consumerOperation: consumeShiftPlanCommitted   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.workforce.events
+        types:
+          - com.warehouse.wes.workforce-management.shiftplan.ShiftPlanCommitted
+    business:
+      capability: planning.process-capacity
+      process: capacity-registration
+      useCases: [RegisterProcessCapacityConstraint, RecordShiftCommitment]
+      purpose: Turn committed shift headcount into LABOR process capacity and check it against the labour plan.
+  - id: consume-facility-layout-location-slot-events
+    operation:
+      asset: facility-layout/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/facility-layout.asyncapi.yaml
+      id: onFacilityEvent
+      consumerOperation: consumeLocationSlotEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.facility.events
+        types:
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned
+    business:
+      capability: planning.station-capacity
+      process: capacity-composition
+      projection: StorageTallyRepository              # pure read model: no use case
+      purpose: Keep the local tally of storage positions and stations that station capacity is composed from at read time (ADR 0002).
+  - id: consume-order-management-order-allocation-events
+    operation:
+      asset: order-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/order-management.asyncapi.yaml
+      id: consumeOrderManagementEvents
+      consumerOperation: consumeOrderAllocationEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.order-management.events
+        types:
+          - com.warehouse.wes.order-management.order.OrderAllocated
+          - com.warehouse.wes.order-management.order.OrderPartiallyAllocated
+    business:
+      capability: planning.expected-demand
+      process: capacity-plan-evaluation
+      useCases: [RecordOrderDemand]
+      purpose: Know the orders promised at a site in a window, the default demand of a capacity plan (ADR 0004).
+  - id: consume-dock-scheduling-dock-appointment-events
+    operation:
+      asset: dock-scheduling/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/dock-scheduling.asyncapi.yaml
+      id: receiveDockSchedulingEvents
+      consumerOperation: consumeDockAppointmentEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.dock-scheduling.events
+        types:
+          - com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked
+          - com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentRescheduled
+          - com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled
+          - com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentNoShow
+    business:
+      capability: planning.inbound-demand
+      process: inbound-capacity-planning
+      useCases: [RecordInboundAppointment]
+      purpose: Derive inbound demand per window from booked dock appointments (ADR 0017).
+  - id: consume-fulfillment-execution-task-completed-events
+    operation:
+      asset: fulfillment-execution/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/fulfillment-execution.asyncapi.yaml
+      id: consumeFulfillmentIntegrationEvents
+      consumerOperation: consumeTaskCompletedEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.fulfillment.events
+        types:
+          - com.warehouse.wes.fulfillment-execution.task.TaskCompleted
+    business:
+      capability: planning.plan-variance
+      process: plan-variance-tracking
+      useCases: [RecordObservedCompletion]
+      purpose: Record observed throughput to compare a published plan with what the floor really cleared.
+  - id: consume-labor-performance-labor-standard-events
+    operation:
+      asset: labor-performance/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/labor-performance.asyncapi.yaml
+      id: publishLaborIntegrationEvents
+      consumerOperation: consumeLaborStandardEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.labor-performance.events
+        types:
+          - com.warehouse.wes.labor-performance.standard.LaborStandardDefined
+          - com.warehouse.wes.labor-performance.standard.LaborStandardRevised
+    business:
+      capability: planning.labour-requirement
+      process: labour-requirement-planning
+      useCases: [RecordLaborStandard]
+      purpose: Keep the local copy of engineered labour standards the labour plan is computed from (ADR 0022).
+  - id: consume-process-path-management-process-flow-events
+    operation:
+      asset: process-path-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/process-path-management.asyncapi.yaml
+      id: publishProcessPathEvents
+      consumerOperation: consumeProcessFlowEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.process-path-management.events
+        types:
+          - com.warehouse.wes.process-path-management.processflow.ProcessFlowDefined
+          - com.warehouse.wes.process-path-management.processflow.ProcessFlowRevised
+          - com.warehouse.wes.process-path-management.processflow.ProcessFlowRetired
+    business:
+      capability: planning.process-path
+      process: capacity-composition
+      useCases: [RecordProcessFlow]
+      purpose: Resolve a path id to its ACTIVE process flow, the only source of process paths (ADR 0025).

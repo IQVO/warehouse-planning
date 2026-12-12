@@ -30,7 +30,7 @@ ports with their adapters.
 | --- | --- | --- | --- | --- |
 | `cmd/api` | REST API, the six domain Kafka consumers, the outbox relay | `HTTP_ADDR` `:8080` | `/healthz`, `/readyz` | OLTP Postgres (`DATABASE_URL`, required) and Kafka (`KAFKA_BROKERS`, required) |
 | `cmd/mcp` | MCP server (Streamable HTTP, 14 tools); writes outbox rows but never relays them | `MCP_ADDR` `:8090` (`/` and `/mcp`) | `/healthz` | the same OLTP Postgres (`DATABASE_URL`, required) |
-| `cmd/a2a` | A2A agent ([ADR 0018](/docs/adr/0018-a2a-inbound-adapter); JSON-RPC over HTTP, 2 skills: `path_capacity` read, `evaluate_capacity_plan` write); writes outbox rows but never relays them | `A2A_ADDR` `:8093` (`/` and `/a2a`; card at `/.well-known/agent-card.json`) | `/healthz` | the same OLTP Postgres (`DATABASE_URL`, required) |
+| `cmd/a2a` | A2A agent ([ADR 0018](/docs/adr/0018-a2a-inbound-adapter); JSON-RPC over HTTP, 2 skills: `path_capacity` read, tagged `authority:L1`, `evaluate_capacity_plan` write, tagged `authority:L3`, [ADR 0027](/docs/adr/0027-agent-authority-levels)); writes outbox rows but never relays them | `A2A_ADDR` `:8093` (`/` and `/a2a`; card at `/.well-known/agent-card.json`) | `/healthz` | the same OLTP Postgres (`DATABASE_URL`, required) |
 | `cmd/planning-projector` | the only writer of the analytical database, fed by `warehouse.warehouse-planning.analytics` | `ADMIN_ADDR` `:8091` (admin only) | `/healthz`, `/readyz` (analytical Postgres ping and Kafka metadata) | analytical Postgres (`ANALYTICS_DATABASE_URL`, read-write) |
 | `cmd/planning-reports` | read-only `GET /reports/...` over the analytical database | `HTTP_ADDR` `:8092` | `/healthz`, `/readyz` (analytical Postgres ping) | analytical Postgres (`ANALYTICS_DATABASE_URL`, read-only transactions) |
 
