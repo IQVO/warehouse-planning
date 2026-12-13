@@ -38,7 +38,7 @@ The chart renders `OTEL_EXPORTER_OTLP_ENDPOINT` (`otel.endpoint`, default
 `local`) on the `api`, `mcp`, projector and reports Deployments
 ([ADR 0015](/docs/adr/0015-projector-telemetry-and-chart-otel-env)), the same
 values as the sibling charts. `warehouse-infra` sets none of them for this
-service, so in the kind cluster every pod exports to the in-cluster Collector
+service, so in the k3s cluster every pod exports to the in-cluster Collector
 with the image tag as `service.version`.
 
 ## Metric instruments

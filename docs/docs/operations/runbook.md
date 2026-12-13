@@ -14,19 +14,19 @@ symptoms and fixes see [Troubleshooting](/docs/operations/troubleshooting).
 
 ## Deployment
 
-One image (`warehouse/warehouse-planning` in kind, `ghcr.io/iqvo/warehouse-planning`
+One image (`warehouse/warehouse-planning` in k3s, `ghcr.io/iqvo/warehouse-planning`
 when released) contains all four binaries at `/app/<name>`. The OLTP
 migrations are at `/app/migrations` and the analytical ones at
 `/app/analytics/migrations`. The default `ENTRYPOINT` is `./api`, and the other
 components override `command`. The Helm chart is `warehouse-planning`
 (`charts/warehouse-planning`). The `release` job in `.github/workflows/ci.yml`
-packages it to `oci://ghcr.io/iqvo` on every merge to `main`. In the kind
+packages it to `oci://ghcr.io/iqvo` on every merge to `main`. In the k3s
 cluster, ArgoCD installs it from this repo's `develop` branch with the values in
 `warehouse-infra`'s `helm-values/warehouse-planning.yaml`.
 
 ### Workloads per component
 
-`<fullname>` is the chart's full name. In the kind cluster that is
+`<fullname>` is the chart's full name. In the k3s cluster that is
 `warehouse-planning`, because the release name equals the chart name.
 
 | Component (`app.kubernetes.io/component`) | Deployment | Binary | Enabled by | Container port | Service |
@@ -38,7 +38,7 @@ cluster, ArgoCD installs it from this repo's `develop` branch with the values in
 | `analytics-reports` | `<fullname>-reports` | `/app/planning-reports` | `analytics.enabled` | `http` 8092 | `<fullname>-reports`, ClusterIP, port 80 to `http` |
 | `frontend` | `<fullname>-frontend` | nginx serving `web/` (`capacity_mfe`) | `frontend.enabled` (default `false`) | 8080 | `<fullname>-frontend`, port 80 |
 
-In the kind cluster, `warehouse-infra` turns on `kafka`, `demand` and
+In the k3s cluster, `warehouse-infra` turns on `kafka`, `demand` and
 `analytics` (in `helm-values/warehouse-planning.yaml`), the frontend (in
 `terraform/services.tf` and `frontends.tf`) and the MCP server (in
 `terraform/mcp.tf`). The edge routes are:
@@ -116,7 +116,7 @@ separate Job or init container runs them.
 | OLTP (one per context, e.g. `warehouse_planning`) | `cmd/api` **and** `cmd/mcp`, each on start. The advisory lock makes concurrent starts safe. | `MIGRATIONS_PATH` (`/app/migrations`) | `MIGRATIONS_DATABASE_URL`, falling back to `DATABASE_URL` |
 | Analytical (`warehouse_planning_analytics`) | `cmd/planning-projector` on start | `ANALYTICS_MIGRATIONS_PATH` (`/app/analytics/migrations`) | `ANALYTICS_DATABASE_URL` |
 
-In the kind cluster, `DATABASE_URL` points at PgBouncer in transaction-pooling
+In the k3s cluster, `DATABASE_URL` points at PgBouncer in transaction-pooling
 mode, which cannot hold golang-migrate's session-scoped `pg_advisory_lock`. The
 `<svc>-db` Secret therefore also carries a direct `MIGRATIONS_DATABASE_URL`,
 and the chart mounts it with `optional: true`. Where the Secret has no such key,
