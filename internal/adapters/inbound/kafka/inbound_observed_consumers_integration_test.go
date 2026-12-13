@@ -258,10 +258,15 @@ func startObservedCapacityConsumer(t *testing.T, brokers []string, topic string,
 
 func waitForObservedTasks(t *testing.T, repo ports.ObservedCapacityRepository, step string, want int64) observed.Throughput {
 	t.Helper()
+	return waitForObservedTasksAt(t, repo, "SIM1", step, want)
+}
+
+func waitForObservedTasksAt(t *testing.T, repo ports.ObservedCapacityRepository, site, step string, want int64) observed.Throughput {
+	t.Helper()
 	deadline := time.Now().Add(45 * time.Second)
 	var last observed.Throughput
 	for time.Now().Before(deadline) {
-		th, err := repo.Throughput(context.Background(), "SIM1", step, obsFrom, obsTo)
+		th, err := repo.Throughput(context.Background(), site, step, obsFrom, obsTo)
 		if err != nil {
 			t.Fatalf("Throughput: %v", err)
 		}
@@ -270,7 +275,7 @@ func waitForObservedTasks(t *testing.T, repo ports.ObservedCapacityRepository, s
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	t.Fatalf("%s never reached %d tasks (last %+v)", step, want, last)
+	t.Fatalf("%s at %s never reached %d tasks (last %+v)", step, site, want, last)
 	return last
 }
 
@@ -323,5 +328,55 @@ func TestObservedCapacityConsumer_Integration_RealKafkaAndPostgres_RedeliveryCou
 	dead := readDeadLetters(t, brokers, topic+kafkaconsumer.DLQSuffix, 1)
 	if string(dead[0].Value) != string(bad.Value) {
 		t.Fatalf("dead letter = %q, want the task_type-less completion", dead[0].Value)
+	}
+}
+
+// ADR 0028: with REAL Kafka and Postgres, completions land at the site their
+// event carries (surrounding space trimmed), an unsited one at the fallback
+// SIM1, a redelivery counts once, and two sites never mix.
+func TestObservedCapacityConsumer_Integration_RealKafkaAndPostgres_CompletionsLandAtTheirOwnSite(t *testing.T) {
+	brokers := startKafkaBroker(t)
+	topic := uniqueTopic("warehouse.fulfillment.events")
+	createTopic(t, brokers, topic)
+	createTopic(t, brokers, topic+kafkaconsumer.DLQSuffix)
+	fx := startPgFixture(t)
+	repo := postgres.NewObservedCapacityRepo(fx.pool)
+	startObservedCapacityConsumer(t, brokers, topic, fx)
+
+	sited := func(id, taskID, site string, at time.Time) kafkago.Message {
+		d := completedData(taskID, "PICK", 30)
+		d["site_id"] = site
+		return kafkago.Message{Key: []byte(taskID), Value: taskWireEvent(t, id, typeTaskCompleted, taskID, at, d)}
+	}
+	first := sited("site-1", "t1", "WH1", doneAt)
+	publishMessages(t, brokers, topic,
+		first,
+		sited("site-2", "t2", "WH2", doneAt),
+		sited("site-3", "t3", "  WH1 ", doneAt.Add(time.Minute)),
+		first, // at-least-once redelivery of an event with a site
+		kafkago.Message{Key: []byte("t4"), Value: completedWire(t, "site-4", "t4", "PICK", doneAt, 30)}, // no site: the fallback
+		sited("site-5", "t5", "", doneAt), // blank site: the fallback
+	)
+
+	waitForObservedTasksAt(t, repo, "WH1", "PICK", 2)
+	waitForObservedTasksAt(t, repo, "WH2", "PICK", 1)
+	waitForObservedTasksAt(t, repo, "SIM1", "PICK", 2)
+	deadline := time.Now().Add(45 * time.Second)
+	for fx.processedRows(t, "observed-capacity-consumer", "site-5") == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the last message was never processed")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if n := fx.count(t, "SELECT coalesce(sum(tasks_completed), 0) FROM observed_capacity"); n != 5 {
+		t.Fatalf("tasks counted = %d, want 5 (the redelivery counted once)", n)
+	}
+	for site, want := range map[string]int{"WH1": 2, "WH2": 1, "SIM1": 2} {
+		if n := fx.count(t, "SELECT coalesce(sum(tasks_completed), 0) FROM observed_capacity WHERE location = $1", site); n != want {
+			t.Errorf("observed_capacity rows at %s = %d tasks, want %d", site, n, want)
+		}
+	}
+	if n := fx.processedRows(t, "observed-capacity-consumer", "site-1"); n != 1 {
+		t.Fatalf("processed_events rows for the redelivered id = %d, want 1", n)
 	}
 }
