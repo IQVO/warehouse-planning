@@ -156,8 +156,8 @@ The event carries no labour: the minutes per appointment (and per ASN) are an op
 | Type | `com.warehouse.wes.fulfillment-execution.task.TaskCompleted` |
 | Topic | `warehouse.fulfillment.events` |
 | Consumer group | `OBSERVED_CAPACITY_CONSUMER_GROUP` (required, no default) |
-| Fields used | `task_id` (must equal the CloudEvents `subject`), `task_type`, `duration_seconds` (optional) and the CloudEvents `time` |
-| Effect | adds the completion to the `observed_capacity` minute bucket of (`DEMAND_SITE_ID`, upper-cased `task_type`); a redelivered `id` adds nothing |
+| Fields used | `task_id` (must equal the CloudEvents `subject`), `task_type`, `duration_seconds` (optional), `site_id` (optional; fulfillment-execution ADR 0070) and the CloudEvents `time` |
+| Effect | adds the completion to the `observed_capacity` minute bucket of (the event's `site_id`, else the fallback `DEMAND_SITE_ID`, ADR 0028; upper-cased `task_type`); a redelivered `id` adds nothing |
 | Ignored | every other type on the topic |
 
 Observed throughput is in tasks, not orders. It is read only by the advisory `GET /capacity-plans/{id}/variance` (and MCP `get_capacity_plan_variance`), which needs a caller-supplied `tasks_per_order` and never changes a plan or a planned capacity.

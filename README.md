@@ -225,7 +225,7 @@ go run ./cmd/api              # migrations run automatically at startup; listens
 | `OBSERVED_CAPACITY_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.fulfillment.events` (ADR 0017) |
 | `LABOR_STANDARD_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.labor-performance.events` (ADR 0022; chart default `warehouse-planning-labor-standards`) |
 | `PROCESS_FLOW_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.process-path-management.events` (ADR 0025; chart default `warehouse-planning-process-flows`) |
-| `DEMAND_SITE_ID` | **required** | the fallback site for consumed orders whose event carries no `site_id` (ADR 0021), and the one site every task completion is attributed to (those events carry no site); dock appointments carry their own `site_id` |
+| `DEMAND_SITE_ID` | **required** | the fallback site for consumed orders whose event carries no `site_id` (ADR 0021), and for task completions whose event carries no `site_id` (ADR 0028); dock appointments carry their own `site_id` |
 | `EVENT_PUBLISHER` | *(unset = `kafka`)* | only `kafka` is accepted; `log` is refused at boot (ADR 0016) |
 | `HTTP_ADDR` | `:8080` | REST listen address |
 | `OUTBOX_RELAY_INTERVAL` | `1s` | Go duration between relay passes |

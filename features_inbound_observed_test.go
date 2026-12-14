@@ -327,6 +327,12 @@ func (w *world) theOrderShortageIsUnchangedByInbound(shortage float64) error {
 // ---- observed capacity ------------------------------------------------------
 
 func (w *world) taskCompletedEvent(taskType string, at time.Time) ([]byte, error) {
+	return w.taskCompletedEventAt(taskType, "", at)
+}
+
+// taskCompletedEventAt is a TaskCompleted whose payload carries site_id (ADR
+// 0028) when site is not empty, and none when it is.
+func (w *world) taskCompletedEventAt(taskType, site string, at time.Time) ([]byte, error) {
 	taskID := w.nextIOID("task")
 	e := ce.New(ce.CloudEventsVersionV1)
 	e.SetID(w.nextIOID("task-evt"))
@@ -339,6 +345,9 @@ func (w *world) taskCompletedEvent(taskType string, at time.Time) ([]byte, error
 	if taskType != "" {
 		data["task_type"] = taskType
 	}
+	if site != "" {
+		data["site_id"] = site
+	}
 	if err := e.SetData("application/json", data); err != nil {
 		return nil, err
 	}
@@ -346,12 +355,16 @@ func (w *world) taskCompletedEvent(taskType string, at time.Time) ([]byte, error
 }
 
 func (w *world) fulfillmentPublishedCompletions(n int, taskType, eventTime string) error {
+	return w.fulfillmentPublishedCompletionsAtSite(n, taskType, "", eventTime)
+}
+
+func (w *world) fulfillmentPublishedCompletionsAtSite(n int, taskType, site, eventTime string) error {
 	at, err := time.Parse(time.RFC3339, eventTime)
 	if err != nil {
 		return err
 	}
 	for i := 0; i < n; i++ {
-		value, err := w.taskCompletedEvent(taskType, at)
+		value, err := w.taskCompletedEventAt(taskType, site, at)
 		if err != nil {
 			return err
 		}
@@ -507,6 +520,7 @@ func registerInboundObservedSteps(sc *godog.ScenarioContext, w *world) {
 	sc.Step(`^the order shortage is `+num+` and the inbound labour is not part of it$`, w.theOrderShortageIsUnchangedByInbound)
 
 	sc.Step(`^fulfillment-execution published (\d+) TaskCompleted events? for task type `+ts+` at `+ts+`$`, w.fulfillmentPublishedCompletions)
+	sc.Step(`^fulfillment-execution published (\d+) TaskCompleted events? for task type `+ts+` at site `+ts+` at `+ts+`$`, w.fulfillmentPublishedCompletionsAtSite)
 	sc.Step(`^fulfillment-execution redelivers its last task event$`, w.fulfillmentRedelivers)
 	sc.Step(`^fulfillment-execution published a TaskCompleted without a task type that is rejected as a poison message$`, w.fulfillmentPublishedUnattributable)
 	sc.Step(`^I remember the capacity plan$`, w.iRememberThePlan)

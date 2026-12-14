@@ -433,6 +433,43 @@ func TestObservedCapacityRepo_ThroughputBoundariesMatchTheDomainRuleAndTheInMemo
 	}
 }
 
+// Two sites completing the same step in the same minute are two buckets (the
+// primary key leads with the location, ADR 0028): neither throughput sees the
+// other's tasks, and the in-memory adapter agrees.
+func TestObservedCapacityRepo_TwoSitesSameStepSameMinuteStaySeparate(t *testing.T) {
+	pool := newMigratedPool(t)
+	pg := postgres.NewObservedCapacityRepo(pool)
+	mem := memory.NewObservedCapacityRepo()
+	ctx := context.Background()
+	end := obStart.Add(2 * time.Hour)
+
+	for _, c := range []observed.Completion{
+		obCompletion(t, "WH1", "PICK", obStart.Add(time.Minute), i64(10)),
+		obCompletion(t, "WH1", "PICK", obStart.Add(time.Minute+5*time.Second), i64(20)),
+		obCompletion(t, "WH2", "PICK", obStart.Add(time.Minute), i64(40)),
+	} {
+		if err := pg.Record(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		_ = mem.Record(ctx, c)
+	}
+	for site, want := range map[string]struct{ tasks, seconds int64 }{"WH1": {2, 30}, "WH2": {1, 40}} {
+		got, err := pg.Throughput(ctx, site, "PICK", obStart, end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Tasks != want.tasks || got.DurationSeconds != want.seconds {
+			t.Fatalf("site %s = %+v, want %d tasks and %d seconds", site, got, want.tasks, want.seconds)
+		}
+		if m, _ := mem.Throughput(ctx, site, "PICK", obStart, end); m != got {
+			t.Fatalf("site %s: postgres %+v != in-memory %+v", site, got, m)
+		}
+	}
+	if other, err := pg.Throughput(ctx, "SIM1", "PICK", obStart, end); err != nil || other.HasData() {
+		t.Fatalf("a third site = %+v, %v; want no data", other, err)
+	}
+}
+
 // Two writers of ONE minute bucket must both count: the increment is in SQL.
 func TestObservedCapacityRepo_ConcurrentWritersOfOneBucketAllCount(t *testing.T) {
 	pool := newMigratedPool(t)
