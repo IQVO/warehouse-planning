@@ -144,6 +144,92 @@ func TestObservedCapacityConsumer_TaskCompletedIsCountedPerStepAtTheConfiguredSi
 	}
 }
 
+// completedWireAtSite is a TaskCompleted whose payload carries site_id exactly
+// as the producer sent it (ADR 0070 of fulfillment-execution).
+func completedWireAtSite(t *testing.T, eventID, taskID, taskType, site string, at time.Time) []byte {
+	t.Helper()
+	d := completedData(taskID, taskType, 30)
+	d["site_id"] = site
+	return taskWireEvent(t, eventID, typeTaskCompleted, taskID, at, d)
+}
+
+func (h observedHarness) throughputAt(t *testing.T, site, step string) observed.Throughput {
+	t.Helper()
+	th, err := h.repo.Throughput(context.Background(), site, step, obsFrom, obsTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return th
+}
+
+// ADR 0028: the event's own site_id wins over the configured fallback, so two
+// sites' completions never mix.
+func TestObservedCapacityConsumer_EventSiteWinsOverTheFallback(t *testing.T) {
+	h := newObservedHarness()
+	ctx := context.Background()
+	for _, m := range [][]byte{
+		completedWireAtSite(t, "e1", "t1", "PICK", "WH1", doneAt),
+		completedWireAtSite(t, "e2", "t2", "PICK", "WH1", doneAt.Add(time.Minute)),
+		completedWireAtSite(t, "e3", "t3", "PICK", "WH2", doneAt),
+		completedWire(t, "e4", "t4", "PICK", doneAt, 30), // no site: the fallback
+	} {
+		if err := h.consumer.HandleMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for site, want := range map[string]int64{"WH1": 2, "WH2": 1, observedSite: 1} {
+		if got := h.throughputAt(t, site, "PICK").Tasks; got != want {
+			t.Errorf("site %s PICK tasks = %d, want %d", site, got, want)
+		}
+	}
+}
+
+func TestObservedCapacityConsumer_SurroundingSpaceOfTheEventSiteIsTrimmed(t *testing.T) {
+	h := newObservedHarness()
+	if err := h.consumer.HandleMessage(context.Background(), completedWireAtSite(t, "e1", "t1", "PICK", "  WH1\t", doneAt)); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.throughputAt(t, "WH1", "PICK").Tasks; got != 1 {
+		t.Fatalf("WH1 PICK tasks = %d, want 1", got)
+	}
+}
+
+func TestObservedCapacityConsumer_BlankOrAbsentEventSiteFallsBack(t *testing.T) {
+	h := newObservedHarness()
+	ctx := context.Background()
+	explicitNull := completedData("t4", "PICK", 30)
+	explicitNull["site_id"] = nil
+	for _, m := range [][]byte{
+		completedWire(t, "e1", "t1", "PICK", doneAt, 30),                      // absent
+		completedWireAtSite(t, "e2", "t2", "PICK", "", doneAt),                // empty
+		completedWireAtSite(t, "e3", "t3", "PICK", " \t ", doneAt),            // whitespace
+		taskWireEvent(t, "e4", typeTaskCompleted, "t4", doneAt, explicitNull), // null
+	} {
+		if err := h.consumer.HandleMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.throughput(t, "PICK").Tasks; got != 4 {
+		t.Fatalf("fallback site %s PICK tasks = %d, want 4", observedSite, got)
+	}
+	if got := h.repo.Tasks(); got != 4 {
+		t.Fatalf("tasks = %d, want 4 (nothing credited to an empty site)", got)
+	}
+}
+
+func TestObservedCapacityConsumer_ReplayOfAnEventWithASiteCountsOnce(t *testing.T) {
+	h := newObservedHarness()
+	msg := completedWireAtSite(t, "e1", "t1", "PICK", "WH1", doneAt)
+	for i := 0; i < 3; i++ {
+		if err := h.consumer.HandleMessage(context.Background(), msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.throughputAt(t, "WH1", "PICK").Tasks; got != 1 || h.repo.Tasks() != 1 || h.flaky.records != 1 {
+		t.Fatalf("WH1 tasks = %d, total = %d, Record calls = %d, want 1/1/1", got, h.repo.Tasks(), h.flaky.records)
+	}
+}
+
 func TestObservedCapacityConsumer_ReplayOfTheSameEventIDCountsOnce(t *testing.T) {
 	h := newObservedHarness()
 	ctx := context.Background()
