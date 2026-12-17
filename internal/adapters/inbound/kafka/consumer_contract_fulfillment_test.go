@@ -16,7 +16,9 @@ package kafka
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/cloudevents"
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/memory"
@@ -71,8 +73,9 @@ func TestPinnedAsyncAPICoversSubscriptions_Fulfillment(t *testing.T) {
 // E2: every TaskCompleted example decodes through the REAL
 // cloudevents.Decode and routes through the REAL
 // ObservedCapacityConsumer.HandleMessage into the observed-capacity model:
-// exactly one completion attributed to the CONFIGURED site (the events
-// carry none), and the replayed CloudEvents id records nothing more.
+// exactly one completion attributed to the event's own optional site_id
+// (ADR 0028) or, when it carries none, to the CONFIGURED fallback site, and
+// the replayed CloudEvents id records nothing more.
 func TestGoldenEventsDecode_Fulfillment(t *testing.T) {
 	for _, ex := range fulfillmentGoldenExamples(t, "TaskCompleted") {
 		t.Run(ex.Name, func(t *testing.T) {
@@ -84,6 +87,7 @@ func TestGoldenEventsDecode_Fulfillment(t *testing.T) {
 			if repo.Tasks() != 1 {
 				t.Fatalf("golden example recorded %d completions, want exactly 1", repo.Tasks())
 			}
+			assertGoldenAttributedToItsSite(t, repo, ex)
 			if err := consumer.HandleMessage(ctx, goldenJSON(t, ex.Payload)); err != nil {
 				t.Fatalf("replay: %v", err)
 			}
@@ -144,5 +148,29 @@ func TestUnknownAttributesTolerated_Fulfillment(t *testing.T) {
 
 	if err := consumer.HandleMessage(ctx, goldenJSON(t, map[string]any{"task_id": "task-legacy"})); !isPoison(err) {
 		t.Errorf("non-CloudEvents message returned %v, want the poison marker (the DLQ trigger)", err)
+	}
+}
+
+// assertGoldenAttributedToItsSite: the one completion of a golden TaskCompleted
+// sits in the bucket of the event's own site_id (trimmed) or, when it carries
+// none, of the configured fallback site (ADR 0028).
+func assertGoldenAttributedToItsSite(t *testing.T, repo *memory.ObservedCapacityRepo, ex pinnedExample) {
+	t.Helper()
+	data, _ := ex.Payload["data"].(map[string]any)
+	wantSite := contractTestObservedLocation
+	if site, _ := data["site_id"].(string); strings.TrimSpace(site) != "" {
+		wantSite = strings.TrimSpace(site)
+	}
+	taskType, _ := data["task_type"].(string)
+	at, err := time.Parse(time.RFC3339, ex.Payload["time"].(string))
+	if err != nil {
+		t.Fatalf("example time: %v", err)
+	}
+	th, err := repo.Throughput(context.Background(), wantSite, strings.ToUpper(taskType), at.Add(-time.Hour), at.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.Tasks != 1 {
+		t.Fatalf("golden example not attributed to site %q (site_id %v): %d tasks there", wantSite, data["site_id"], th.Tasks)
 	}
 }

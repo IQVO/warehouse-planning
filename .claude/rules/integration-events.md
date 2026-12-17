@@ -194,6 +194,7 @@ Confirmed 2026-10-03 against each producer's own `apis/asyncapi.yaml` on
 | `com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned` | `warehouse.facility.events` | facility-layout | `locationCode` -> decrements the same tally |
 | `com.warehouse.wes.order-management.order.OrderAllocated` | `warehouse.order-management.events` | order-management | `order_id` (= `subject`), `promise_date`, `len(lines)` -> upserts ONE row per order id in the expected-demand read model (`order_demand`), site = the event's optional `site_id`, else the fallback `DEMAND_SITE_ID` (ADR 0021), last writer wins on the CloudEvents `time`. Consumer group env `DEMAND_CONSUMER_GROUP` (REQUIRED, no default; the consumer is always on, docs/adr/0004 + ADR 0016) |
 | `com.warehouse.wes.order-management.order.OrderPartiallyAllocated` | `warehouse.order-management.events` | order-management | same payload shape and effect as `OrderAllocated` |
+| `com.warehouse.wes.fulfillment-execution.task.TaskCompleted` | `warehouse.fulfillment.events` | fulfillment-execution | `task_id` (= `subject`), `task_type`, optional `duration_seconds`, optional `site_id` (its ADR 0070), CloudEvents `time` -> adds ONE completion to the `observed_capacity` minute bucket of (site, upper-cased `task_type`); site = the event's `site_id` (surrounding space trimmed), else the fallback `DEMAND_SITE_ID` when it is absent or blank (ADR 0028, superseding ADR 0017 decision 3; rows written before stay under the old site, no backfill). Claim = the CloudEvents `id` (`observed-capacity-consumer`). Group env `OBSERVED_CAPACITY_CONSUMER_GROUP` (REQUIRED) |
 
 `OrderRepromised` (same topic: cpt ids only, no new cutoff instant), the
 analytics-topic-only types (`OrderCancelled`, `OrderReceived`, ...) and every
@@ -375,4 +376,5 @@ the variable:
 | Labor capacity (`warehouse.workforce.events`) | `LABOR_CAPACITY_CONSUMER_GROUP` |
 | Storage capacity (`warehouse.facility.events`) | `STORAGE_CAPACITY_CONSUMER_GROUP` |
 | Order demand (`warehouse.order-management.events`) | `DEMAND_CONSUMER_GROUP` (+ `DEMAND_SITE_ID`) |
+| Observed capacity (`warehouse.fulfillment.events`) | `OBSERVED_CAPACITY_CONSUMER_GROUP` (+ `DEMAND_SITE_ID` as the fallback site, ADR 0028) |
 | Analytics projector (`cmd/planning-projector`) | `ANALYTICS_CONSUMER_GROUP` |

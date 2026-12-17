@@ -213,6 +213,11 @@ const sidebars: SidebarsConfig = {
           label: '0025 Process flows come from process-path-management',
           href: '/docs/adr/0025-process-flows-from-process-path-management',
         },
+        {
+          type: 'link',
+          label: '0028 Task completions read the event site',
+          href: '/docs/adr/0028-task-completions-are-attributed-to-the-events-own-site',
+        },
       ],
     },
   ],
