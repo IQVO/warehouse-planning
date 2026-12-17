@@ -269,7 +269,7 @@ heads**, **Heads source**, **Committed heads**, **Labour plan drift**.
 - Site = building id = the first dash-separated segment of a facility zone id.
 - An order is attributed to the site its event names (`site_id`,
   order-management ADR 0050), or to the fallback site `DEMAND_SITE_ID` when it
-  names none (ADR 0021). Task completions carry no site and always use it.
+  names none (ADR 0021). A task completion is attributed the same way: its event's optional `site_id`, else the fallback (ADR 0028).
 - The WorkloadProfile factors are supplied on each request (no persistence).
 - The labour plan drift matches site and shift exactly as sent on both sides
   (the path code is canonical, trimmed and upper case), and relies on the per-key order of workforce-management's topic (no

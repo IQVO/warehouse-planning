@@ -192,8 +192,8 @@ demand:
   # "warehouse-planning-demand").
   consumerGroup: ""
   # DEMAND_SITE_ID: the fallback site code (e.g. SIM1) for orders whose event
-  # carries no site_id (ADR 0021), and the site every task completion is
-  # attributed to -- the same `location` the labor and facility data use.
+  # carries no site_id (ADR 0021), and for task completions whose event carries
+  # no site_id (ADR 0028) -- the same `location` the labor and facility data use.
   siteId: ""
 
 # Dock-appointment consumer (docs/adr/0017, source switched by docs/adr/0020):
@@ -217,7 +217,8 @@ dockAppointments:
 # TaskCompleted events (warehouse.fulfillment.events) into the local
 # observed-capacity read model behind GET /capacity-plans/{id}/variance. ALWAYS
 # on (docs/adr/0016): REQUIRED, the chart refuses to render while it is empty.
-# Completions carry no site, so they are attributed to demand.siteId.
+# A completion is attributed to its event's own site_id (ADR 0028), or to
+# demand.siteId when the event carries none.
 observed:
   # OBSERVED_CAPACITY_CONSUMER_GROUP: a STABLE Kafka consumer group id
   # (warehouse-infra pins "warehouse-planning-observed-capacity").

@@ -57,10 +57,11 @@ type runtimeEnv struct {
 	// ...) to its value; every consumer always runs, so every entry is
 	// present.
 	groups map[string]string
-	// demandSiteID (DEMAND_SITE_ID) is the site every task completion is
-	// attributed to (fulfillment-execution's events carry no site) and the
-	// fallback for an order whose event carries no site_id (ADR 0021). Dock
-	// appointments carry their own site_id and do not use it (ADR 0020).
+	// demandSiteID (DEMAND_SITE_ID) is the FALLBACK site: for an order whose
+	// event carries no site_id (ADR 0021) and for a task completion whose
+	// event carries no site_id (ADR 0028; a completion with one is attributed
+	// to it). Dock appointments carry their own site_id and do not use it
+	// (ADR 0020).
 	demandSiteID string
 }
 
@@ -96,7 +97,7 @@ func loadRuntime(env func(string) string) (runtimeEnv, error) {
 	}
 	rt.demandSiteID = env(envDemandSiteID)
 	if rt.demandSiteID == "" {
-		return runtimeEnv{}, fmt.Errorf("%s is required: task completions carry no site and orders without a site_id need a fallback, so that site must be configured", envDemandSiteID)
+		return runtimeEnv{}, fmt.Errorf("%s is required: orders and task completions without a site_id need a fallback, so that site must be configured", envDemandSiteID)
 	}
 	return rt, nil
 }
@@ -180,7 +181,8 @@ func consumerSpecs(ad adapters, rt runtimeEnv, register *usecases.RegisterProces
 		}},
 		// ADR 0017 / ADR 0020: dock appointments (dock-scheduling, attributed
 		// by the events' own site_id) and task completions
-		// (fulfillment-execution), each into its own read model.
+		// (fulfillment-execution; ADR 0028: the event's own site_id, else the
+		// DEMAND_SITE_ID fallback), each into its own read model.
 		{"dock-appointments", inboundkafka.DockSchedulingTopic, envDockGroup, func(brokers []string, group string) runner {
 			record := &usecases.RecordInboundAppointment{UoW: ad.uow, ProcessedEvents: ad.processedEvents, Appointments: ad.inboundAppointments}
 			return inboundkafka.NewDockAppointmentConsumer(brokers, group, record, logger)
