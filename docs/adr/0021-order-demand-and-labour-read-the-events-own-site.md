@@ -6,6 +6,8 @@ description: "ADR 0021: order demand is attributed to the optional site_id of or
 
 ## Status
 
+> **2026-12-13:** the line of decision 4 that makes `DEMAND_SITE_ID` "the only attribution for task completions" is superseded by [ADR 0028](./0028-task-completions-are-attributed-to-the-events-own-site.md): a completion is attributed to its event's own `site_id`, with `DEMAND_SITE_ID` as the fallback.
+
 Accepted (2026-11-15). Amends [ADR 0004](./0004-demand-ingestion-from-order-management.md)
 §4 (the site assumption) and the site attribution of the labour consumer
 recorded in [ADR 0001](./0001-warehouse-planning-bounded-context.md)'s Addendum.

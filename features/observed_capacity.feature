@@ -8,8 +8,8 @@ Feature: Observed capacity feedback from task completions
   # (docs/adr/0017). Observed throughput is in TASKS and a plan is in ORDERS, so
   # the variance exists only when the caller supplies tasks_per_order. The read
   # is ADVISORY: it never changes a plan, a planned capacity or the outbox.
-  # Completions carry no site: every one belongs to the one configured site,
-  # SIM1 here. The events go through the REAL consumer's HandleMessage; the
+  # A completion is attributed to the optional site_id of its event (ADR 0028),
+  # or, when it carries none, to the one configured fallback site, SIM1 here. The events go through the REAL consumer's HandleMessage; the
   # requests go through the REAL HTTP surface.
 
   Background:
@@ -48,6 +48,26 @@ Feature: Observed capacity feedback from task completions
     When I request the variance of the capacity plan with tasks_per_order 1
     Then the observed throughput is 4 tasks
     And the variance is 4 observed orders, -6 orders and -60 percent
+
+  Scenario: Completions are attributed to their own site, so the plan sees only its site
+    Given fulfillment-execution published 4 TaskCompleted events for task type "PICK" at site "SIM1" at "2026-10-05T09:00:00Z"
+    And fulfillment-execution published 9 TaskCompleted events for task type "PICK" at site "WH2" at "2026-10-05T09:00:00Z"
+    When I request the variance of the capacity plan with tasks_per_order 1
+    Then the observed throughput is 4 tasks
+    And the variance is 4 observed orders, -6 orders and -60 percent
+
+  Scenario: A completion without a site falls back to the configured site
+    Given fulfillment-execution published 3 TaskCompleted events for task type "PICK" at "2026-10-05T09:00:00Z"
+    And fulfillment-execution published 1 TaskCompleted event for task type "PICK" at site "WH2" at "2026-10-05T09:00:00Z"
+    And fulfillment-execution published 2 TaskCompleted events for task type "PICK" at site "SIM1" at "2026-10-05T09:30:00Z"
+    When I request the variance of the capacity plan with tasks_per_order 1
+    Then the observed throughput is 5 tasks
+
+  Scenario: A site of another plan location never shows up in this plan
+    Given fulfillment-execution published 6 TaskCompleted events for task type "PICK" at site "WH2" at "2026-10-05T09:00:00Z"
+    When I request the variance of the capacity plan with tasks_per_order 2
+    Then the observed side has no data
+    And the variance is not comparable because "no task completions observed"
 
   Scenario: A lower-case task type is attributed to the same step
     Given fulfillment-execution published 3 TaskCompleted events for task type "pick" at "2026-10-05T09:00:00Z"
