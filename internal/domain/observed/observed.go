@@ -27,6 +27,11 @@ var (
 	// ErrNegativeDuration is returned for a negative task duration.
 	ErrNegativeDuration = errors.New("observed: task duration must not be negative")
 
+	// ErrRateNotFinite is returned when the observed orders (tasks divided by
+	// tasks_per_order) overflow float64: a factor below about 1e-300 turns any
+	// task count into +Inf, which no reply can carry.
+	ErrRateNotFinite = errors.New("observed: tasks divided by tasks_per_order is not a finite number")
+
 	// ErrNonPositiveTasksPerOrder is returned for a tasks-per-order factor
 	// that is zero, negative or not a finite number.
 	ErrNonPositiveTasksPerOrder = errors.New("observed: tasks_per_order must be a positive number")
@@ -227,10 +232,16 @@ func Compare(plannedOverWindow float64, window time.Duration, t Throughput, task
 	}
 	factor := *tasksPerOrder
 	orders := float64(t.Tasks) / factor
+	if math.IsInf(orders, 0) {
+		return Variance{}, ErrRateNotFinite
+	}
 	diff := orders - plannedOverWindow
 	v.Comparable, v.TasksPerOrder, v.ObservedOrders, v.VarianceOrders = true, &factor, &orders, &diff
 	if plannedOverWindow > 0 {
 		pct := diff / plannedOverWindow * 100
+		if math.IsInf(pct, 0) {
+			return Variance{}, ErrRateNotFinite
+		}
 		v.VariancePercent = &pct
 	}
 	return v, nil

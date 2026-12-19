@@ -81,6 +81,7 @@ func problemCatalog() []catalogEntry {
 		{processcapacity.ErrNonPositiveConversionFactor, unprocessable, "non-positive-conversion-factor", "A WorkloadProfile conversion factor must be positive", ""},
 		{processcapacity.ErrMissingConversionFactor, unprocessable, "missing-conversion-factor", "The WorkloadProfile has no conversion factor for one of the path's steps' units", ""},
 		{processcapacity.ErrUnsupportedNormalizationUnit, unprocessable, "unsupported-normalization-unit", "This step's native unit cannot be normalized to ORDER", ""},
+		{processcapacity.ErrRateNotFinite, unprocessable, "rate-not-finite", "A derived capacity rate is not a finite number: the quantity divided by the conversion factor (or times the station count) overflows", ""},
 		{processcapacity.ErrMissingStepCapacity, unprocessable, "missing-step-capacity", "No registered ProcessCapacity window covers one of the path's steps at this location and window", ""},
 		{usecases.ErrProcessPathNotFound, http.StatusNotFound, "process-path-not-found", "No ProcessPath is registered under this id", ""},
 		{capacityplan.ErrNegativeDemand, unprocessable, "negative-assigned-demand", "Assigned demand must not be negative", "assignedDemand must not be negative"},

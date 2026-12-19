@@ -53,28 +53,10 @@ func FuzzToolArguments(f *testing.F) {
 		}
 		res, err := h.session.CallTool(context.Background(), &sdk.CallToolParams{Name: name, Arguments: json.RawMessage(args)})
 		if err != nil {
-			if tinyConversionFactor(obj) {
-				// Observation O1 (PBT.md): a conversion factor below ~1e-300 overflows the normalised
-				// rate to +Inf, which the structured output cannot carry. Recorded, not changed.
-				t.Skip("O1: conversion factor overflows the normalised rate")
-			}
 			t.Fatalf("%s: transport/protocol error for arguments %q: %v", name, args, err)
 		}
 		if res.IsError && strings.Contains(text(res), "internal-error") {
 			t.Fatalf("%s: caller input reached an internal error for arguments %q: %s", name, args, text(res))
 		}
 	})
-}
-
-// tinyConversionFactor reports whether the arguments carry a units_per_order or packages_per_order
-// in (0, 1e-300): the only inputs for which the seeded capacities (<= 4000/h) overflow to +Inf. The
-// SDK's JSON decoding matches keys case-insensitively, so case-mangled names are matched alike.
-func tinyConversionFactor(obj map[string]any) bool {
-	for k, raw := range obj {
-		v, ok := raw.(float64)
-		if ok && v > 0 && v < 1e-300 && (strings.EqualFold(k, "units_per_order") || strings.EqualFold(k, "packages_per_order")) {
-			return true
-		}
-	}
-	return false
 }

@@ -2,6 +2,7 @@ package processcapacity
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -69,5 +70,20 @@ func TestStationStandard_CapacityFor_RejectsNegativeCount(t *testing.T) {
 	std, _ := NewStationStandard("SIM1", "PACK", mustRate(t, 180, UnitPackage, time.Hour))
 	if _, err := std.CapacityFor(-1); !errors.Is(err, ErrNegativeQuantity) {
 		t.Fatalf("got %v, want ErrNegativeQuantity", err)
+	}
+}
+
+// A per-station rate times a count that overflows float64 is refused rather
+// than handed on as +Inf (PBT.md O1, fixed).
+func TestStationStandard_CapacityFor_RefusesNonFiniteRate(t *testing.T) {
+	std, err := NewStationStandard("SIM1", "PACK", mustRate(t, math.MaxFloat64, UnitPackage, time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := std.CapacityFor(2); !errors.Is(err, ErrRateNotFinite) {
+		t.Fatalf("got %v, want ErrRateNotFinite", err)
+	}
+	if got, err := std.CapacityFor(1); err != nil || got.Quantity() != math.MaxFloat64 {
+		t.Fatalf("CapacityFor(1) = %v, %v; the largest finite product must be accepted", got.Quantity(), err)
 	}
 }

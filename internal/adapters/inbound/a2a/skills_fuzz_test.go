@@ -34,11 +34,6 @@ func FuzzSkillArguments(f *testing.F) {
 			t.Fatalf("%s answered %d (%s) for arguments %q", skill, prob.Status, prob.Detail, args)
 		}
 		if _, err := json.Marshal(envelope{Skill: skill, Data: dto, Problem: prob}); err != nil {
-			if tinyConversionFactor(args) {
-				// Observation O1 (PBT.md): a conversion factor below ~1e-300 overflows the
-				// normalised rate to +Inf, which no JSON reply can carry. Recorded, not changed.
-				t.Skip("O1: conversion factor overflows the normalised rate")
-			}
 			t.Fatalf("%s answer does not marshal for arguments %q: %v", skill, args, err)
 		}
 	})
@@ -85,21 +80,3 @@ func FuzzRequireArgs(f *testing.F) {
 }
 
 func trimBlank(s string) bool { return strings.TrimSpace(s) == "" }
-
-// tinyConversionFactor reports whether args carry a unitsPerOrder or packagesPerOrder in
-// (0, 1e-300): the only inputs for which the seeded capacities (<= 4000/h) can overflow to +Inf when
-// divided by the factor. encoding/json matches keys case-insensitively, so the fuzzer's case-mangled
-// names reach the same field and are matched the same way here.
-func tinyConversionFactor(args []byte) bool {
-	var m map[string]any
-	if json.Unmarshal(args, &m) != nil {
-		return false
-	}
-	for k, raw := range m {
-		v, ok := raw.(float64)
-		if ok && v > 0 && v < 1e-300 && (strings.EqualFold(k, "unitsPerOrder") || strings.EqualFold(k, "packagesPerOrder")) {
-			return true
-		}
-	}
-	return false
-}

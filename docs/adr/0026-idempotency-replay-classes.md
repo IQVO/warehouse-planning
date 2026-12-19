@@ -73,6 +73,7 @@ Held equal to `allProblemTypes()` by
 | `non-positive-conversion-factor` | 422 | FINAL |
 | `missing-conversion-factor` | 422 | RETRYABLE |
 | `unsupported-normalization-unit` | 422 | RETRYABLE |
+| `rate-not-finite` | 422 | RETRYABLE |
 | `missing-step-capacity` | 422 | RETRYABLE |
 | `process-path-not-found` | 404 | RETRYABLE |
 | `negative-assigned-demand` | 422 | FINAL |
@@ -158,6 +159,9 @@ Held equal to `allProblemTypes()` by
   WHICH factor is missing, and which unit cannot be normalized, depends on the
   units of the ACTIVE flow's steps, the covering capacities and the declared
   station standards — state other requests own.
+- `rate-not-finite` (422): a factor below about 1e-300 (or a huge registered
+  quantity) overflows the normalised rate; WHICH side is at fault depends on
+  the registered constraints and station standards, state other requests own.
 - `process-capacity-not-found` (404, the GET read): capacity is registrable
   later.
 - 5xx entries (`internal-error`, `report-store-error`,

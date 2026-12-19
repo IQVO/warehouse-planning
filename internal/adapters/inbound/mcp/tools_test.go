@@ -233,6 +233,11 @@ func TestErrorsSurfaceAsToolErrors(t *testing.T) {
 			m["units_per_order"] = 0
 			return m
 		}(), "non-positive-conversion-factor"},
+		{"factor so small the normalised rate overflows", "get_process_path_capacity", func() map[string]any {
+			m := pathWin("tote-path")
+			m["packages_per_order"] = 1e-320
+			return m
+		}(), "rate-not-finite"},
 		{"plan for unknown path", "create_capacity_plan", planArgs("FC01", "nowhere-path", 100), "process-path-not-found"},
 		{"negative demand", "create_capacity_plan", planArgs("FC01", "pick-only", -5), "negative-assigned-demand"},
 		{"null demand", "create_capacity_plan", func() map[string]any {
