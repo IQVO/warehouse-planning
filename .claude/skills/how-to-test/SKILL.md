@@ -1,6 +1,6 @@
 ---
 name: how-to-test
-description: Write or review tests in warehouse-planning and diagnose a red coverage, mutation-fast, bdd, arch-test or integration job - the test layers, the 90% gate, gremlins semantics on the processcapacity/capacityplan/processpath domain packages, the testcontainers rule. Use when adding tests, killing a surviving mutant, or fixing a red check.
+description: Write or review tests in warehouse-planning and diagnose a red coverage, mutation-fast, bdd, arch-test or integration job - the test layers, the 90% gate, gremlins semantics on the MUTATION_FAST_PKGS packages, the testcontainers rule. Use when adding tests, killing a surviving mutant, or fixing a red check.
 ---
 
 # How to test
@@ -13,7 +13,7 @@ make targets and the CI job each one mirrors:
 | --- | --- | --- |
 | Unit / httptest | `make test` (`go test ./... -race`) | code runs; table-driven, memory adapters only |
 | Coverage | `make coverage` | lines executed; 90% gate on `./internal/domain/...,./internal/application/...` |
-| Mutation (fast subset) | `make mutation-fast` | tests actually ASSERT; gremlins on `./internal/domain/processcapacity`, `./internal/domain/capacityplan`, `./internal/domain/processpath` (`MUTATION_FAST_PKGS` in the `Makefile` = the CI `mutation-fast` job) |
+| Mutation (per package) | `make mutation-fast` | tests actually ASSERT; one gremlins run per package of `MUTATION_FAST_PKGS` in the `Makefile` (every domain package but `idempotency` and `pagecursor`, plus `./internal/analytics/report`) = the CI `mutation-fast` job |
 | BDD | `make bdd` | godog scenarios through the real chi router, the in-memory test doubles and outbox |
 | Architecture | `make arch-test` | hexagonal dependency rule and fleet fitness tests |
 | Integration | `make integration` (`-tags=integration`, needs Docker) | real Postgres and Kafka via testcontainers; NOT in `check-all` |
@@ -52,9 +52,7 @@ CI does (one run per package) and append a dated note to the
 `.gremlins.yaml` comment:
 
 ```bash
-gremlins unleash ./internal/domain/processcapacity
-gremlins unleash ./internal/domain/capacityplan
-gremlins unleash ./internal/domain/processpath
+gremlins unleash ./internal/domain/<pkg>   # each package of MUTATION_FAST_PKGS, e.g. processcapacity
 ```
 
 (`make mutation-fast` loops them; `make mutation-full` is the exhaustive
