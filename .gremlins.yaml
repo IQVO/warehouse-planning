@@ -112,6 +112,17 @@ unleash:
     # start-inclusive / end-exclusive and every count, rate and hours bound on
     # the boundary value itself. The threshold (99) is unchanged.
     #
+    # Re-measured 2026-12-19 (wave 2: model-based test per aggregate), local
+    # gremlins v0.6.0 after `go clean -testcache`, one `gremlins unleash <pkg>`
+    # per package of MUTATION_FAST_PKGS, which now holds every domain package
+    # with logic (the CI `mutation-fast` job runs `make mutation-fast`):
+    # capacityplan 64/64, processcapacity 40/40, labourplan 63/63,
+    # workloadforecast 21/21, processpath 1/1, processflow 10/10, demand 13/13,
+    # inbound 45/45 (new to the PR set), laborstandard 22/22, observed 29/29
+    # (new to the PR set), internal/analytics/report 28/28 -- efficacy and
+    # mutant coverage 100.00% in each, before and after the new tests (see
+    # MUTATION.md). The threshold (99) is unchanged.
+    #
     # 99 locks in today's quality and fails CI the moment a single mutant
     # survives, mirroring the 90% coverage gate's "just under what we
     # already achieve" approach -- never copied from a sibling repo.
