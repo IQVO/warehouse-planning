@@ -21,12 +21,14 @@ COVERAGE_OUT       := coverage.out
 COVERAGE_PKGS      := ./internal/domain/...,./internal/application/...,./internal/analytics/...
 COVERAGE_THRESHOLD := 90
 
-# The fast mutation subset — kept in sync with the `mutation-fast` CI job.
-# Thresholds/workers/timeout live in .gremlins.yaml so both use identical
-# settings. Pick your richest, most behaviourally-dense aggregate here —
-# not necessarily the biggest package, the one with the most branching
-# domain logic (see HARNESS.md's mutation-testing section).
-MUTATION_FAST_PKGS := ./internal/domain/processcapacity ./internal/domain/capacityplan ./internal/domain/processpath ./internal/domain/processflow ./internal/domain/demand ./internal/domain/laborstandard ./internal/domain/workloadforecast ./internal/domain/labourplan ./internal/analytics/report
+# The mutation set run on every PR -- the `mutation-fast` CI job runs `make
+# mutation-fast`, so this list is the single source of truth. Thresholds/
+# workers/timeout live in .gremlins.yaml so both use identical settings. It
+# holds every class-A aggregate (capacityplan, processcapacity, labourplan,
+# workloadforecast; PBT.md "Model-based coverage"), every other domain package
+# with logic, and the analytics report; idempotency and pagecursor are plain
+# value structs with no statement to mutate.
+MUTATION_FAST_PKGS := ./internal/domain/capacityplan ./internal/domain/processcapacity ./internal/domain/labourplan ./internal/domain/workloadforecast ./internal/domain/processpath ./internal/domain/processflow ./internal/domain/demand ./internal/domain/inbound ./internal/domain/laborstandard ./internal/domain/observed ./internal/analytics/report
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 
