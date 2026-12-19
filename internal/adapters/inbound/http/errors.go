@@ -98,6 +98,8 @@ func statusFor(err error) int {
 		errors.Is(err, processcapacity.ErrNonPositiveConversionFactor),
 		errors.Is(err, processcapacity.ErrMissingConversionFactor),
 		errors.Is(err, processcapacity.ErrUnsupportedNormalizationUnit),
+		errors.Is(err, processcapacity.ErrRateNotFinite),
+		errors.Is(err, observed.ErrRateNotFinite),
 		errors.Is(err, processcapacity.ErrMissingStepCapacity),
 		errors.Is(err, processpath.ErrEmptySteps),
 		errors.Is(err, capacityplan.ErrNegativeDemand),
@@ -161,6 +163,11 @@ func problemCatalog() []struct {
 		// RETRYABLE: the offending unit belongs to a registered constraint or
 		// a declared station standard -- state other requests can change.
 		{processcapacity.ErrUnsupportedNormalizationUnit, problemInfo{"unsupported-normalization-unit", "This step's native unit cannot be normalized to ORDER", replayRetryable}},
+		// RETRYABLE: the overflow comes from the request's factor combined with
+		// a registered constraint or station standard -- state other requests
+		// can change (docs/adr/0026).
+		{processcapacity.ErrRateNotFinite, problemInfo{"rate-not-finite", "A derived capacity rate is not a finite number: the quantity divided by the conversion factor (or times the station count) overflows", replayRetryable}},
+		{observed.ErrRateNotFinite, problemInfo{"rate-not-finite", "A derived capacity rate is not a finite number: the quantity divided by the conversion factor (or times the station count) overflows", replayRetryable}},
 		// RETRYABLE: a covering ProcessCapacity window can be registered later.
 		{processcapacity.ErrMissingStepCapacity, problemInfo{"missing-step-capacity", "No registered ProcessCapacity window covers one of the path's steps at this location and window", replayRetryable}},
 		// RETRYABLE: the flow arrives as a process-path-management event (or a

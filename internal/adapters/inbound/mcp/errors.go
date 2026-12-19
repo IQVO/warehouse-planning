@@ -33,6 +33,8 @@ func slugFor(err error) (slug string, ok bool) {
 		{processcapacity.ErrNonPositiveConversionFactor, "non-positive-conversion-factor"},
 		{processcapacity.ErrMissingConversionFactor, "missing-conversion-factor"},
 		{processcapacity.ErrUnsupportedNormalizationUnit, "unsupported-normalization-unit"},
+		{processcapacity.ErrRateNotFinite, "rate-not-finite"},
+		{observed.ErrRateNotFinite, "rate-not-finite"},
 		{processcapacity.ErrMissingStepCapacity, "missing-step-capacity"},
 		{usecases.ErrProcessPathNotFound, "process-path-not-found"},
 		{capacityplan.ErrNegativeDemand, "negative-assigned-demand"},
