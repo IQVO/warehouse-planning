@@ -138,3 +138,5 @@ the supersede step of `PublishCapacityPlan`. Every one failed its property with 
   `errPoison` (the run loop dead-letters it at once). `FuzzConsumersHandleEventData` / `...RawMessage` therefore allow exactly
   `nil` or `isPoison(err)` for every consumer; a transient (retried) error is never legitimate with the never-failing
   in-memory repositories, so any other error fails the target.
+
+- cloudevents.Decode tolerates member order and numbers beyond float64 inside `data` (harness-template decision 0003): the SDK failed the envelope, dropped the members after `data` or cut `data` short, so a valid event was rejected as not-a-CloudEvent. `cloudevents_order_test.go` pins it.
