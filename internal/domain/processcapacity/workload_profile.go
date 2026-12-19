@@ -1,6 +1,10 @@
 package processcapacity
 
-import "errors"
+import (
+	"errors"
+	"math"
+	"time"
+)
 
 // ErrNonPositiveConversionFactor is returned when a WorkloadProfile
 // conversion factor is set to zero or negative. A zero or negative factor
@@ -18,6 +22,14 @@ var ErrMissingConversionFactor = errors.New("processcapacity: workload profile h
 // the rate's unit has no defined ORDER-normalization path at all (LINE, as
 // of this phase -- see domain-model.md).
 var ErrUnsupportedNormalizationUnit = errors.New("processcapacity: workload profile cannot normalize this rate's unit to ORDER")
+
+// ErrRateNotFinite is returned when a rate that composition derives (a UNIT or
+// PACKAGE rate divided by a tiny conversion factor, or a per-station rate times
+// a station count) overflows float64 to +Inf. Such a rate cannot be compared or
+// serialised, so it is refused instead of being carried to the replies, where
+// it would fail to marshal (the sibling aggregate labourplan refuses its
+// overflowing throughput the same way, ErrThroughputNotFinite).
+var ErrRateNotFinite = errors.New("processcapacity: a derived capacity rate is not finite: the quantity divided by the conversion factor (or times the station count) overflows")
 
 // WorkloadProfile holds the per-warehouse conversion factors used to
 // normalize different processes' native CapacityRate units into one
@@ -75,9 +87,10 @@ func (p WorkloadProfile) PackagesPerOrder() (float64, bool) {
 // dividing rate's quantity by this profile's matching conversion factor
 // (e.g. 4000 UNIT/HOUR with UnitsPerOrder=2.5 -> 1600 ORDER/HOUR). An
 // ORDER rate passes through unchanged. Returns ErrMissingConversionFactor
-// if the needed factor was never configured on this profile, or
+// if the needed factor was never configured on this profile,
 // ErrUnsupportedNormalizationUnit for a unit this phase has no
-// normalization path for at all (LINE).
+// normalization path for at all (LINE), or ErrRateNotFinite when the quotient
+// overflows (a factor below about 1e-300 turns any real quantity into +Inf).
 func (p WorkloadProfile) NormalizeToOrderRate(rate CapacityRate) (CapacityRate, error) {
 	switch rate.Unit() {
 	case UnitOrder:
@@ -86,13 +99,23 @@ func (p WorkloadProfile) NormalizeToOrderRate(rate CapacityRate) (CapacityRate, 
 		if !p.unitsPerOrderSet {
 			return CapacityRate{}, ErrMissingConversionFactor
 		}
-		return NewCapacityRate(rate.Quantity()/p.unitsPerOrder, UnitOrder, rate.Period())
+		return newFiniteCapacityRate(rate.Quantity()/p.unitsPerOrder, UnitOrder, rate.Period())
 	case UnitPackage:
 		if !p.packagesPerOrderSet {
 			return CapacityRate{}, ErrMissingConversionFactor
 		}
-		return NewCapacityRate(rate.Quantity()/p.packagesPerOrder, UnitOrder, rate.Period())
+		return newFiniteCapacityRate(rate.Quantity()/p.packagesPerOrder, UnitOrder, rate.Period())
 	default:
 		return CapacityRate{}, ErrUnsupportedNormalizationUnit
 	}
+}
+
+// newFiniteCapacityRate is NewCapacityRate for a DERIVED quantity: a quantity
+// that overflowed to +Inf (or is not a number) is refused with ErrRateNotFinite
+// before it can reach a reply that cannot carry it.
+func newFiniteCapacityRate(quantity float64, unit CapacityUnit, period time.Duration) (CapacityRate, error) {
+	if math.IsInf(quantity, 0) || math.IsNaN(quantity) {
+		return CapacityRate{}, ErrRateNotFinite
+	}
+	return NewCapacityRate(quantity, unit, period)
 }

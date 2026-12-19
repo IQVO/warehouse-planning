@@ -173,9 +173,12 @@ Errors (`application/problem+json`):
   whose window covers `location`/the window nor a derived STATION constraint
   (the detail names the step, location and window).
 - `422 non-positive-conversion-factor` / `422 missing-conversion-factor` /
-  `422 unsupported-normalization-unit` -- a WorkloadProfile/normalization
-  problem (bad factor, a needed factor never supplied, or a step's native
-  unit this phase cannot normalize to ORDER).
+  `422 unsupported-normalization-unit` / `422 rate-not-finite` -- a
+  WorkloadProfile/normalization problem (bad factor, a needed factor never
+  supplied, a step's native unit this phase cannot normalize to ORDER, or a
+  derived rate that overflows float64: a factor below about 1e-300, a huge
+  quantity, a huge station product, or on `GET /capacity-plans/{id}/variance`
+  a tiny `tasks_per_order`; MCP and A2A answer the same slug).
 - `400` -- `invalid-capacity-window` (`window_end` not after `window_start`;
   new with ADR 0003 -- before, an inverted window was a `422` miss) or a
   malformed `window_start`/`window_end`/`units_per_order`/

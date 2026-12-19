@@ -106,6 +106,7 @@ REST `detail` carries the underlying error text; the MCP tools return only
 | 422 | `non-positive-station-standard`, `missing-station-standard-field` | standard with zero throughput or blank location/process type | send a positive quantity |
 | 422 | `unsupported-normalization-unit` | a step or station standard in `LINE` (or any unit other than `UNIT`, `PACKAGE`, `ORDER`); unit strings are not validated when a constraint is registered, only when normalized | register in a normalizable unit |
 | 422 | `missing-conversion-factor`, `non-positive-conversion-factor` | a `UNIT` or `PACKAGE` step without `units_per_order` / `packages_per_order`, or a factor ≤ 0 | pass the factor |
+| 422 | `rate-not-finite` | a normalised rate overflows `float64`: `units_per_order` / `packages_per_order` (or `tasks_per_order` on the variance read) below about 1e-300, or a huge registered quantity | send a realistic factor |
 | 422 | `missing-step-capacity` | no registered window covers a step at that location (an empty location in the detail means the `location` query parameter was omitted), and no station standard can derive one | register capacity covering the window, or declare a station standard |
 | 422 | `empty-process-path-steps` | path without steps | send at least one step |
 | 422 | `negative-assigned-demand` | `assigned_demand` < 0 | 0 or more |

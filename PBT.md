@@ -118,20 +118,18 @@ the supersede step of `PublishCapacityPlan`. Every one failed its property with 
 
 - The A2A `decodeStrict` accepted a request with a stray closing bracket (`{}}`) because `dec.More()` is false before `}`/`]`; fixed (the second token must be EOF); `FuzzDecodeStrictAcceptsOnlyOneJSONValue` guards it.
 
-## Observations (behaviour recorded, not changed)
+## Observations (behaviour recorded, not changed; O1 fixed, see below)
 
-- **O1. A conversion factor below ~1e-300 overflows a normalised step rate to `+Inf`, which cannot be serialised.**
-  `NormalizeToOrderRate` divides a UNIT/PACKAGE rate by `unitsPerOrder` / `packagesPerOrder`; `NewCapacityRate`
-  accepts `+Inf`, and `NewWorkloadProfile` only requires the factor to be `> 0`. With e.g. `packagesPerOrder: 1e-320`
-  the PACK step normalises to `+Inf`, so the A2A `path_capacity` reply fails to marshal (`json: unsupported value: +Inf`)
-  and the MCP `get_process_path_capacity` call fails with a protocol error (`marshaling output: json: unsupported value: +Inf`)
-  instead of a 4xx business answer (the REST handler shares the use case and was not exercised). `create_capacity_plan` /
-  `evaluate_capacity_plan` are not affected unless every step overflows (the `+Inf` step is never the minimum), and
-  `observed.Compare` has the same shape (`tasks / tasks_per_order`). The sibling aggregate `labourplan` already rejects a
-  non-finite derived value (`ErrThroughputNotFinite`), so a `processcapacity` equivalent (reject a non-finite normalised rate with a
-  422, or bound the factor) is the natural fix; it is a new error class on the REST/MCP/A2A contracts, so it is left to the owner.
-  The fuzz targets `FuzzSkillArguments` (A2A) and `FuzzToolArguments` (MCP) skip exactly the inputs with a factor in `(0, 1e-300)`;
-  every other oracle (no 5xx / `internal-error`, no protocol error, the answer marshals) stays strict.
+- **O1 (fixed in the PR `fix/planning-capacity-finite`). A conversion factor below ~1e-300 overflowed a normalised step rate to `+Inf`, which cannot be serialised.**
+  `NormalizeToOrderRate` divides a UNIT/PACKAGE rate by `unitsPerOrder` / `packagesPerOrder`; with e.g.
+  `packagesPerOrder: 1e-320` the PACK step normalised to `+Inf`, so the A2A `path_capacity` reply failed to marshal and
+  the MCP `get_process_path_capacity` call failed with a protocol error instead of a 4xx business answer;
+  `observed.Compare` (`tasks / tasks_per_order`) and `StationStandard.CapacityFor` (`perStation x count`) had the same shape.
+  Now `NormalizeToOrderRate`, `CapacityFor` and `observed.Compare` refuse a non-finite result with
+  `processcapacity.ErrRateNotFinite` / `observed.ErrRateNotFinite`, answered as `422 rate-not-finite` (REST, A2A, MCP;
+  RETRYABLE in ADR 0026), the same shape as `labourplan.ErrThroughputNotFinite`. A step that overflows is refused even
+  when another step is the minimum. The fuzz targets `FuzzSkillArguments` and `FuzzToolArguments` no longer skip tiny
+  factors: they assert the same oracles for every input.
 - **O2. Kafka consumers use two conventions for a deterministic problem, both asserted.** The order-demand and
   storage-capacity consumers log and return `nil`; the analytics consumer publishes the message to its DLQ itself and
   returns `nil`; the dock-appointment, labor-standard, observed-capacity and process-flow consumers return an error wrapping

@@ -338,7 +338,8 @@ paths:
             A path step has neither a registered ProcessCapacity whose window covers
             the requested window at this location nor a derived STATION constraint, or the WorkloadProfile is missing a needed
             conversion factor / has an invalid one / cannot normalize a
-            step's native unit.
+            step's native unit, or a normalised rate overflows (a conversion
+            factor below about 1e-300 or a huge quantity: rate-not-finite).
           content:
             application/problem+json:
               schema:
@@ -516,7 +517,9 @@ paths:
             a path step has no ProcessCapacity registered for this
             location/window (missing-step-capacity); a WorkloadProfile factor
             is missing for a step's unit (missing-conversion-factor) or cannot
-            normalize it (unsupported-normalization-unit); assigned_demand is
+            normalize it (unsupported-normalization-unit); a normalised rate
+            overflows float64, e.g. a factor below about 1e-300
+            (rate-not-finite); assigned_demand is
             omitted and the order-demand read model has no order yet for this
             location and window (missing-assigned-demand). FINAL (stored and
             replayed): a WorkloadProfile factor is not positive; assigned_demand is
@@ -1067,7 +1070,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
         "422":
-          description: tasks_per_order is not positive.
+          description: >
+            tasks_per_order is not positive (non-positive-tasks-per-order), or
+            the observed tasks divided by it overflow float64, e.g. a factor
+            below about 1e-300 (rate-not-finite).
           content:
             application/problem+json:
               schema:
