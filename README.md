@@ -517,7 +517,7 @@ make check-fast   # fmt-check, vet, arch-test
 make check        # fmt-check, vet, build, lint, test
 make check-all    # check + coverage (90% gate) + arch-test + bdd
 make integration  # testcontainers Postgres + Kafka (needs only Docker)
-make mutation     # gremlins over ./internal/domain
+make mutation     # gremlins once per MUTATION_FAST_PKGS package (alias of mutation-fast)
 make vuln         # govulncheck ./...
 make api-lint     # spectral over apis/openapi.yaml
 make guide-lint   # agent guides: references resolve, context budget

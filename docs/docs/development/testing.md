@@ -142,7 +142,17 @@ budget (`maxTools` = 11).
 ### Coverage and mutation gates
 
 - **Coverage**: `make coverage` (which the CI `test` job runs; the Makefile is the single source of the scope and threshold, gap 16d, and harness `repo_lint` rule R11 forbids a workflow passing `-coverpkg` itself) runs `go test ./... -race -coverprofile=coverage.out -coverpkg=./internal/domain/...,./internal/application/...,./internal/analytics/...` and fails below **90 %**.
-- **Mutation** (`.gremlins.yaml`, gremlins v0.6.0): `workers: 1`, `timeout-coefficient: 30`, thresholds **efficacy 99** and **mutant-coverage 99** (gremlins fails when the value is ≤ the threshold, so any surviving mutant fails). `make mutation-fast` and the `mutation-fast` job run one `gremlins unleash` per package: `./internal/domain/processcapacity`, `./internal/domain/capacityplan`, `./internal/domain/processpath`, `./internal/domain/demand`, `./internal/analytics/report`. `make mutation-full` and the scheduled `mutation` job run `./internal/domain` as a whole. The last recorded measurement (comments in `.gremlins.yaml`) is 100 % efficacy and coverage in every package.
+- **Mutation** (`.gremlins.yaml`, gremlins v0.6.0): `workers: 1`, `timeout-coefficient: 30`, thresholds **efficacy 99** and **mutant-coverage 99** (gremlins fails when the value is ≤ the threshold, so any surviving mutant fails). `make mutation-fast` and the `mutation-fast` job run one `gremlins unleash` per package of the Makefile's `MUTATION_FAST_PKGS`: `capacityplan`, `processcapacity`, `labourplan`, `workloadforecast`, `processpath`, `processflow`, `demand`, `inbound`, `laborstandard`, `observed` (under `./internal/domain/`) and `./internal/analytics/report`; `MUTATION.md` has the per-package numbers. `make mutation-full` and the scheduled `mutation` job run `./internal/domain` as a whole. The last recorded measurement (comments in `.gremlins.yaml`) is 100 % efficacy and coverage in every package.
+
+### Model-based tests
+
+`PBT.md` (section "Model-based coverage") classifies every domain package and lists its property tests, following
+the fleet rule `.claude/rules/fleet/property-and-fuzz-testing.md`. The model-based rapid tests
+(`TestCapacityPlanLifecycleModelProp`, `TestProcessCapacityModelProp`, `TestLabourPlanReviseModelProp`,
+`TestForecastReceiveModelProp`, `TestCapacityPlanServiceModelProp`) each run random command sequences against an
+independent model and check every return, error, event and invariant, with a `...Coverage` twin that fails when an
+action never ran; they are what `mutation-fast` measures. `make prop` runs every property test at 1000 checks per
+property (only the packages that import rapid).
 
 ## Make targets
 
@@ -178,7 +188,7 @@ Triggers: push and pull request on `main` and `develop`, a weekly schedule
 | `test` | build, vet, then `make coverage` (race tests with the Makefile's coverage scope and 90 % gate) | every push/PR |
 | `bdd` | `go test ./... -run TestFeatures -v` | every push/PR |
 | `integration` | `go test -tags=integration ./... -race -count=1` on the runner's Docker | every push/PR |
-| `mutation-fast` | gremlins on the six packages of `MUTATION_FAST_PKGS` | every push/PR |
+| `mutation-fast` | gremlins once per package of `MUTATION_FAST_PKGS` (eleven packages) | every push/PR |
 | `mutation` | gremlins on `./internal/domain`; opens or closes a `harness:red` issue on schedule | schedule, dispatch |
 | `drift` | `deadcode`, `go mod tidy -diff`, coverage-quality (high-coverage functions with a surviving mutant); advisory | schedule, dispatch |
 | `api-lint` | Spectral on `apis/openapi.yaml` and `apis/asyncapi.yaml` (`--fail-severity=warn`) | every push/PR |
