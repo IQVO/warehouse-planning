@@ -379,6 +379,8 @@ func TestWireDomainRejectionsAreAnsweredNotRaisedWithRESTClassification(t *testi
 		{"write: inverted window", skillEvaluateCapacityPlan, planArgs("FC01", "tote-path", map[string]any{"assignedDemand": 1, "windowStart": winEnd, "windowEnd": winStart}), 422, "invalid-capacity-window"},
 		{"read: missing conversion factor", skillPathCapacity, map[string]any{"pathId": "tote-path", "location": "FC01", "windowStart": winStart, "windowEnd": winEnd}, 422, "missing-conversion-factor"},
 		{"read: non-positive conversion factor", skillPathCapacity, merge(capacityArgs("FC01", "tote-path"), map[string]any{"unitsPerOrder": 0}), 422, "non-positive-conversion-factor"},
+		{"read: factor so small the normalised rate overflows", skillPathCapacity, merge(capacityArgs("FC01", "tote-path"), map[string]any{"packagesPerOrder": 1e-320}), 422, "rate-not-finite"},
+		{"write: factor so small the normalised rate overflows", skillEvaluateCapacityPlan, planArgs("FC01", "tote-path", map[string]any{"assignedDemand": 1, "unitsPerOrder": 1e-320}), 422, "rate-not-finite"},
 		{"write: negative demand", skillEvaluateCapacityPlan, planArgs("FC01", "tote-path", map[string]any{"assignedDemand": -5}), 422, "negative-assigned-demand"},
 		{"write: no demand and no orders", skillEvaluateCapacityPlan, planArgs("FC01", "tote-path", nil), 422, "missing-assigned-demand"},
 	}

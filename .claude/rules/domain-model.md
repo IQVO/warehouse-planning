@@ -40,7 +40,9 @@ paths:
 - **WorkloadProfile** — see above; `NormalizeToOrderRate` converts a
   UNIT or PACKAGE `CapacityRate` into an ORDER rate for the same period
   (an ORDER rate passes through unchanged; LINE is rejected with
-  `ErrUnsupportedNormalizationUnit`).
+  `ErrUnsupportedNormalizationUnit`; a quotient that overflows float64 is
+  rejected with `ErrRateNotFinite`, as is a `StationStandard.CapacityFor`
+  product that overflows).
 - **StationStandard** — the OPERATOR-DECLARED throughput of ONE station of a
   process at a site: keyed `(location, process type)`, valued as a
   `CapacityRate` in the process's natural unit (e.g. `180 PACKAGE / hour` for
