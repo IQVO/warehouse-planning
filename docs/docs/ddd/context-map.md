@@ -25,6 +25,7 @@ flowchart LR
   DSC["dock-scheduling<br/>Supporting<br/>as inbound demand source"]
   FEX["fulfillment-execution<br/>Core<br/>as observed capacity source"]
   LPF["labor-performance<br/>Supporting<br/>as labour standard source"]
+  WSC["workforce-scheduling<br/>Supporting<br/>as shift calendar source"]
   OPS["warehouse-ops-agent<br/>Supporting"]
   CON["warehouse-console<br/>frontend shell"]
   PPM["process-path-management<br/>Generic"]
@@ -39,6 +40,7 @@ flowchart LR
   DSC -- "U: OHS+PL / D: ACL<br/>Kafka DockAppointmentBooked, Rescheduled, Cancelled, NoShow (ADR 0017, 0020)" --> WP
   FEX -- "U: OHS+PL / D: ACL<br/>Kafka TaskCompleted (ADR 0017)" --> WP
   LPF -- "U: OHS+PL / D: ACL<br/>Kafka LaborStandardDefined, Revised (ADR 0022)" --> WP
+  WSC -- "U: OHS+PL / D: ACL<br/>Kafka ShiftScheduled, ShiftCancelled (ADR 0029)" --> WP
   WP -. "U: OHS+PL / D: ACL, opt-in<br/>Kafka CapacityPlanCreated, CapacityPlanPublished, CapacityShortageDetected" .-> OMD
   WP -- "U: OHS+PL / D: ACL<br/>Kafka CapacityPlanPublished (with site_id, ADR 0012)" --> NIP
   WP -- "U: OHS+PL / D: ACL<br/>Kafka LabourPlanCommitted (ADR 0023)" --> WFMD
@@ -54,6 +56,7 @@ flowchart LR
 ```
 
 Source: `internal/adapters/inbound/kafka/process_flow_consumer.go`,
+`scheduled_shift_consumer.go`,
 `labor_capacity_consumer.go`,
 `storage_capacity_consumer.go`, `order_demand_consumer.go`,
 `internal/adapters/outbound/kafka/encoder.go`, `cmd/api/main.go`,
@@ -88,6 +91,7 @@ and path plan to this context (ADR 0023, its ADR 0049) and keeps execution.
 | 10 | `product-master` | none | No relationship: SKU master data (handling classification, unit dimensions and weight) is not a capacity input; `product-master` publishes `warehouse.product-master.events` and calls no sibling | none | **Absent** | no consumer of `warehouse.product-master.events` and no client in this repo; `product-master` (its ADR 0001) has no outbound client and consumes nothing from this context |
 | 11 | `warehouse-planning` | `network-inventory-planning` | OHS + PL / ACL on NIP's side (it folds each published plan into its own `PublishedCapacityPlan` read model and refuses to plan from a stale or missing one) | Kafka `warehouse.warehouse-planning.events`, `com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanPublished`; NIP needs the additive canonical `site_id` this context adds in ADR 0012 | **Live** on NIP's side (its `CAPACITY_PLAN_CONSUMER_GROUP`); exercised by the e2e inter-warehouse-transfer scenario, where plans created through this service's REST API and relayed by its outbox are what let NIP approve a transfer | this context: `capacityplan.CapacityPlanPublished` and its `site_id` (ADR 0012); NIP: `internal/adapters/inbound/kafka/consumers.go` (capacity-plan consumer) |
 | 12 | `labor-performance` | `warehouse-planning` | OHS + PL / ACL: each standard event becomes an immutable labour-standard fact (one per `standard_id`); the standard in force for a plan's site, step and window is resolved at read time; only labor-performance's INTEGRATION topic is read | Kafka `warehouse.labor-performance.events`, `com.warehouse.wes.labor-performance.standard.LaborStandardDefined` and `...LaborStandardRevised` | **Live, always on** (ADR 0022; producer side labor-performance ADR 0038): `LABOR_STANDARD_CONSUMER_GROUP` required at boot | `internal/adapters/inbound/kafka/labor_standard_consumer.go`, `cmd/api/runtime.go` |
+| 13 | `workforce-scheduling` | `warehouse-planning` | OHS + PL / ACL: each shift event becomes the current state of one scheduled shift (the copy is replaced only by a HIGHER `version`; a cancel that arrives first is a tombstone); the shift is the owner of a labour plan's window when the plan names its `scheduled_shift_id`, next to the legacy `shift_id`; only workforce-scheduling's INTEGRATION topic is read | Kafka `warehouse.workforce-scheduling.events`, `com.warehouse.wms.workforce-scheduling.shift.ShiftScheduled` and `...ShiftCancelled` | **Live, always on** (ADR 0029; producer side workforce-scheduling ADR 0005 and 0009): `SCHEDULED_SHIFT_CONSUMER_GROUP` required at boot; `LabourPlanCommitted` carries the optional `scheduled_shift_id` back | `internal/adapters/inbound/kafka/scheduled_shift_consumer.go`, `internal/application/usecases/labour_plan_window.go`, `cmd/api/runtime.go` |
 | 13 | `warehouse-planning` | `workforce-management` | OHS + PL / ACL on workforce-management's side (a `labour_requirements` copy, applied only when `version` is greater; it proposes heads from it and shows them as `requiredHeads`, its ADR 0043). Requirement here, supply there: workforce-management does not refuse a commitment below the requirement, this context surfaces the difference as `LabourPlanDriftDetected` | Kafka `warehouse.warehouse-planning.events`, `com.warehouse.wes.warehouse-planning.labourplan.LabourPlanCommitted` | **Live** on workforce-management's side (group `workforce-management-labour-plans`, env `LABOUR_PLAN_CONSUMER_GROUP` there) | this context: `internal/domain/labourplan/events.go`, `internal/application/usecases/labour_plan.go`; workforce-management: `cmd/workforce/labour_plan.go` |
 | 14 | `wes-work-planning` | none | No runtime relationship: its `ChargeForecast` and `PathPlan` were handed over (this context's ADR 0023, its ADR 0049; its `/paths/{pathId}/charge` and `/paths/{pathId}/plan` answer `410`). No importer: both facts are shift-scoped and sent again every shift | none | **Absent** (hand-over done) | `internal/domain/workloadforecast`, `internal/domain/labourplan` |
 
