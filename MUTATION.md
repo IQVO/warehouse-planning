@@ -12,7 +12,7 @@
 aggregate (see PBT.md "Model-based coverage"), every other domain package with logic, and the analytics report:
 
 `capacityplan`, `processcapacity`, `labourplan`, `workloadforecast` (class A), `processpath`, `processflow`,
-`demand`, `inbound`, `laborstandard`, `observed` (classes B/C) and `internal/analytics/report`.
+`demand`, `inbound`, `laborstandard`, `scheduledshift`, `observed` (classes B/C) and `internal/analytics/report`.
 
 Not mutated: `internal/domain/idempotency` and `internal/domain/pagecursor` (class E: plain structs, no statement
 for gremlins to mutate).
@@ -29,13 +29,14 @@ origin/develop at f1d4e49 (an rsync copy, same config); "after" is this branch w
 |---|---|---|---|---|
 | `internal/domain/capacityplan` | A | 64 / 0 / 0 | 64 / 0 / 0 | 100% / 100% |
 | `internal/domain/processcapacity` | A | 40 / 0 / 0 | 40 / 0 / 0 | 100% / 100% |
-| `internal/domain/labourplan` | A | 63 / 0 / 0 | 63 / 0 / 0 | 100% / 100% |
+| `internal/domain/labourplan` | A | 63 / 0 / 0 | 71 / 0 / 0 | 100% / 100% (the scheduled shift's window arithmetic and source rules; gremlins output of the scheduled-shift change) |
 | `internal/domain/workloadforecast` | A | 21 / 0 / 0 | 21 / 0 / 0 | 100% / 100% |
 | `internal/domain/processpath` | B | 1 / 0 / 0 | 1 / 0 / 0 | 100% / 100% |
 | `internal/domain/processflow` | C | 10 / 0 / 0 | 10 / 0 / 0 | 100% / 100% |
 | `internal/domain/demand` | C | 13 / 0 / 0 | 13 / 0 / 0 | 100% / 100% |
 | `internal/domain/inbound` | C | 45 / 0 / 0 | 45 / 0 / 0 | 100% / 100% (new to the PR set) |
 | `internal/domain/laborstandard` | B | 22 / 0 / 0 | 22 / 0 / 0 | 100% / 100% |
+| `internal/domain/scheduledshift` | B | n/a (new package) | 8 / 0 / 0 | 100% / 100% (ADR 0029; gremlins v0.6.0, in `MUTATION_FAST_PKGS`) |
 | `internal/domain/observed` | B | 29 / 0 / 0 | 29 / 0 / 0 | 100% / 100% (new to the PR set) |
 | `internal/analytics/report` | B | 28 / 0 / 0 | 28 / 0 / 0 | 100% / 100% |
 
