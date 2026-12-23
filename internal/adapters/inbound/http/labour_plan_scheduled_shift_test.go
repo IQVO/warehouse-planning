@@ -72,6 +72,22 @@ func (s *scheduledShiftServer) cancel(t *testing.T, id string, version int64) {
 	}
 }
 
+// scheduleAt records a shift of any site and code (the suite's schedule helper
+// is SIM1's NIGHT).
+func (s *scheduledShiftServer) scheduleAt(t *testing.T, id, site, code string, version int64, from, to time.Time) {
+	t.Helper()
+	sh, err := scheduledshift.New(scheduledshift.Params{
+		ID: id, Site: site, ShiftDate: "2026-12-21", Code: code, StartsAt: from, EndsAt: to,
+		Version: version, AsOf: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.shifts.Record(context.Background(), sh); err != nil {
+		t.Fatal(err)
+	}
+}
+
 var (
 	nightFrom = time.Date(2026, 12, 21, 22, 0, 0, 0, time.FixedZone("-03", -3*3600))
 	nightTo   = time.Date(2026, 12, 22, 6, 0, 0, 0, time.FixedZone("-03", -3*3600))
@@ -215,5 +231,72 @@ func TestHandler_LabourPlan_TheListCarriesTheScheduledShiftToo(t *testing.T) {
 	if err := json.Unmarshal(raw, &list); err != nil || status != http.StatusOK || len(list.Items) != 1 ||
 		list.Items[0]["scheduled_shift_id"] != "shift-1" || list.Items[0]["window_source"] != "scheduled-shift" {
 		t.Fatalf("GET list = %d %s", status, raw)
+	}
+}
+
+// A plan takes the window of a shift of ITS OWN site only: a shift of another
+// site is a reference that resolves and still must not be planned over.
+func TestHandler_LabourPlan_AShiftOfAnotherSiteIsRefused(t *testing.T) {
+	srv := newScheduledShiftServer(t)
+	srv.scheduleAt(t, "other-site", "WH-OTHER", "DAY", 1, nightFrom, nightTo)
+	status, hdr, raw := putJSON(t, srv.Server, "/labour-plans/SIM1/S1/PICK", labourBody("planned_heads", 7, "scheduled_shift_id", "other-site"))
+	if status != http.StatusUnprocessableEntity || problemType(t, raw) != "scheduled-shift-site-mismatch" || hdr.Get("Content-Type") != "application/problem+json" {
+		t.Fatalf("PUT = %d %s, want 422 scheduled-shift-site-mismatch", status, raw)
+	}
+	// Even with the whole window in hand, and nothing was stored or published.
+	body := labourBody("planned_heads", 7, "hours", 8, "shift_start", "2026-12-22T01:00:00Z", "scheduled_shift_id", "other-site")
+	if status, _, raw := putJSON(t, srv.Server, "/labour-plans/SIM1/S1/PICK", body); status != http.StatusUnprocessableEntity || problemType(t, raw) != "scheduled-shift-site-mismatch" {
+		t.Fatalf("PUT with a window = %d %s, want 422 scheduled-shift-site-mismatch", status, raw)
+	}
+	if status, _, _ := getPath(t, srv.Server, "/labour-plans/SIM1/S1/PICK"); status != http.StatusNotFound {
+		t.Fatalf("GET = %d, want 404: nothing stored", status)
+	}
+	if n := len(srv.outbox.Messages()); n != 0 {
+		t.Fatalf("outbox = %d rows, want none", n)
+	}
+	// The legacy shift_id is independent of the shift code: S1 names a NIGHT shift of the site.
+	srv.scheduleAt(t, "same-site", "SIM1", "DAY", 1, nightFrom, nightTo)
+	if status, _, raw := putJSON(t, srv.Server, "/labour-plans/SIM1/NOT-THE-CODE/PICK", labourBody("planned_heads", 7, "scheduled_shift_id", "same-site")); status != http.StatusCreated {
+		t.Fatalf("PUT naming a shift of the site under another legacy shift_id = %d %s, want 201", status, raw)
+	}
+}
+
+// The same window typed explicitly is not a revision: no new version, no event.
+func TestHandler_LabourPlan_ReplayingTheShiftsOwnWindowTypedExplicitlyChangesNothing(t *testing.T) {
+	srv := newScheduledShiftServer(t)
+	srv.schedule(t, "shift-1", 1, nightFrom, nightTo)
+	if status, _, raw := putJSON(t, srv.Server, labourPlanPath, onlyScheduledShift("shift-1")); status != http.StatusCreated {
+		t.Fatalf("PUT = %d %s", status, raw)
+	}
+	events := len(srv.outbox.Messages())
+	body := labourBody("planned_heads", 7, "hours", 8, "shift_start", "2026-12-21T22:00:00-03:00", "scheduled_shift_id", "shift-1")
+	status, _, raw := putJSON(t, srv.Server, labourPlanPath, body)
+	got := decodeMap(t, raw)
+	if status != http.StatusOK || got["version"] != float64(1) || got["window_source"] != "scheduled-shift" {
+		t.Fatalf("replay = %d %s, want 200, version 1 and the stored provenance", status, raw)
+	}
+	if n := len(srv.outbox.Messages()); n != events {
+		t.Fatalf("outbox rows %d -> %d: the replay raised an event", events, n)
+	}
+}
+
+// An empty scheduled_shift_id is absent (the legacy path): hours is then
+// required as ever, and with hours the plan names no shift.
+func TestHandler_LabourPlan_AnEmptyScheduledShiftIDIsAbsent(t *testing.T) {
+	srv := newScheduledShiftServer(t)
+	srv.schedule(t, "shift-1", 1, nightFrom, nightTo)
+	status, _, raw := putJSON(t, srv.Server, labourPlanPath, labourBody("planned_heads", 7, "hours", nil, "scheduled_shift_id", ""))
+	if status != http.StatusUnprocessableEntity || problemType(t, raw) != "non-positive-hours" {
+		t.Fatalf("PUT = %d %s, want 422 non-positive-hours", status, raw)
+	}
+	status, hdr, raw := putJSON(t, srv.Server, labourPlanPath, labourBody("planned_heads", 7, "scheduled_shift_id", ""))
+	got := decodeMap(t, raw)
+	if status != http.StatusCreated || got["hours"] != float64(8) || hdr.Get("Window-Source") != "" {
+		t.Fatalf("PUT = %d %s", status, raw)
+	}
+	for _, key := range []string{"scheduled_shift_id", "window_source"} {
+		if _, present := got[key]; present {
+			t.Fatalf("%s present on a plan whose id was empty: %s", key, raw)
+		}
 	}
 }

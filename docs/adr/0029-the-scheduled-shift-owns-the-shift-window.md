@@ -33,8 +33,9 @@ the CloudEvents `id`, to keep the highest `version` per `scheduled_shift_id`, an
 arrives first: "a later `ShiftScheduled` of a lower version is refused. `ShiftCancelled` is terminal: no
 higher-versioned `ShiftScheduled` follows it".
 
-The fleet also gets a new shift key. This context's `shift_id` (`S1`, `NIGHT`) keeps its legacy meaning (it is
-the producer's `shift_code`); the dated key is the `scheduled_shift_id`.
+The fleet also gets a new shift key. This context's `shift_id` (`S1`, `NIGHT`) keeps its legacy meaning and
+is NOT required to equal the producer's `shift_code` (it is a label this context's callers already use); the dated
+key is the `scheduled_shift_id`, independent of it.
 
 ## Decision
 
@@ -94,7 +95,11 @@ unit of work rolls back (nothing written, the claim not recorded) and the same m
 (relaxing a required request field is not breaking; without a `scheduled_shift_id` an omitted `hours` is still
 refused 422 `non-positive-hours`). With the id:
 
-- The copy must know the shift and it must not be cancelled, whatever else the caller sent.
+- The copy must know the shift, the shift must belong to the plan's own `site_id`, and it must not be cancelled,
+  whatever else the caller sent. The shift's code is NOT compared with the plan's legacy `shift_id`: the new key is
+  independent of the legacy one, which keeps its meaning (`S1`, `NIGHT`, any label the site already uses), so a plan
+  named `SHIFT-AM` may name a shift whose code is `NIGHT`. Only the site is a hard fact a shift cannot change.
+- An empty `scheduled_shift_id` is treated as absent (the legacy path, `hours` required as ever).
 - An omitted `shift_start` is the shift's `starts_at`; an omitted `hours` is the shift's real length (decision 5).
 - **A value the caller sent always wins**, even when it disagrees with the shift. When only one of the two is
   sent, the other is still filled from the shift. A plan whose caller sent either one has `window_source`
@@ -106,14 +111,18 @@ refused 422 `non-positive-hours`). With the id:
 - Without a `scheduled_shift_id` nothing changes: the same validation, the same stored fields, no new key in
   any answer and an unchanged event.
 
+Where the window came from (`window_source`) is provenance, not content: replaying a plan with the window typed
+explicitly and equal to the shift's revises nothing and raises nothing (no new version, no event), and the stored
+provenance stays as it was. A different window, or naming another shift, is a revision as ever.
+
 The window is a SNAPSHOT taken at the commit. A reschedule does not rewrite stored plans; the next commit of the
 plan (the same request again) picks it up as a revision (version + 1, one `LabourPlanCommitted`), and a commit
 that finds the shift unchanged changes nothing and raises nothing, as a PUT that equals the stored plan always did.
 
 ### 5. The window: real length, held exactly or refused
 
-`shift_start` is the shift's start instant. The plan stores an instant, not an offset, and answers it in UTC as
-it always did (`2026-12-22T01:00:00Z` for `2026-12-21T22:00:00-03:00`); the producer's `shift_date` is not
+`shift_start` is the shift's start instant. The plan stores an instant, not an offset (the offset the producer's
+event carries is not kept), and answers it in UTC as it always did (`2026-12-22T01:00:00Z` for `2026-12-21T22:00:00-03:00`); the producer's `shift_date` is not
 recomputed. `hours` is the real ELAPSED time between the two instants, so a night shift across a daylight saving
 change is 7 or 9 hours, never the nominal 8, and a half hour or a seven and a half hour window is `0.5` or `7.5`.
 
@@ -142,9 +151,17 @@ window nobody owns and never reconcile it. (PUT takes no `Idempotency-Key`, so t
 that wraps the call with one, and to the fleet's retry guidance.)
 
 A cancelled shift, a tombstone included, is **409 `scheduled-shift-cancelled`**, class FINAL: a cancel is
-terminal (the producer's ADR 0009), state that only moves one way, so the identical request is refused for ever.
-It is refused whatever else the caller sent. `scheduled-shift-window-unrepresentable` is RETRYABLE (a reschedule
-changes the window it is computed from). The three rows are in the class table of ADR 0026, which a test holds
+terminal (the producer's ADR 0009), state that only moves one way, so the identical request is refused while the
+shift stays cancelled. (The copy applies the one version rule: if the producer ever re-opened a shift under a higher
+version the refusal would end with it; "final" is the class of a state that moves one way, not a promise stronger
+than the code.) It is refused whatever else the caller sent.
+
+A shift of another site than the plan's is **422 `scheduled-shift-site-mismatch`**, class FINAL: the id resolves,
+and it still must not give a site the hours of another one (a typo that resolves is worse than one that does not:
+it stores the wrong answer and feeds it to the capacity constraint). A shift never changes its site, so a retry
+cannot succeed; only the id of a shift of the plan's site can. It is checked before the cancel (another site's
+cancel is not this site's business) and whatever else the caller sent. `scheduled-shift-window-unrepresentable` is RETRYABLE (a reschedule
+changes the window it is computed from). The four rows are in the class table of ADR 0026, which a test holds
 equal to the catalogue.
 
 ### 7. The read model and the event
@@ -169,8 +186,11 @@ of the integration test on real Kafka.
 The consumer of `ShiftPlanCommitted` keeps deriving `[event time, event time + planned_hours)` when it can do
 nothing better. It now asks, in the claim's unit of work, for the labour plan of the line's
 `(site, shift_id, path_id)`; when that plan names a `scheduled_shift_id` and the copy holds the shift NOT
-cancelled, the LABOR constraint's window is the shift's `[starts_at, ends_at)` instead. The copy is read live
-(not the plan's snapshot), so a reschedule moves the window of the next line. A read failure is transient: the
+cancelled and of the plan's site, the LABOR constraint's window is the shift's `[starts_at, ends_at)` instead. The
+copy is read live (not the plan's snapshot), so a reschedule moves the window of the next line. **Caller wins
+everywhere**: when the plan's `window_source` is `caller` the constraint follows the plan's OWN stored window,
+whatever the shift says or becomes (rescheduled, cancelled), so the plan's heads and hours and the constraint
+describe one window. A read failure is transient: the
 message is retried, never swallowed.
 
 Changed: `LaborCapacityConsumer` (window of the registered LABOR constraint), `CommitLabourPlan` (the shift
@@ -179,7 +199,8 @@ NOT changed: the constraint's quantity (`planned_heads x planned_rate` per hour)
 committed-heads and drift trigger of the same message, every other consumer's window rule (dock appointments,
 task completions, orders), `ProcessCapacity` itself, the station and path capacity reads, the MCP and A2A
 surfaces. The old behaviour is the fallback whenever no scheduled shift exists for the plan: no plan, a plan
-that names none, an unknown shift, a cancelled one, a line without a `shift_id`.
+that names none, an unknown shift, one of another site (a plan stored before the site check), a cancelled one, a line without a
+`shift_id`.
 
 ### 9. Observability and operation
 
@@ -193,6 +214,16 @@ that starts before its topic exists is never assigned its partitions), the infra
 `scheduledShift.consumerGroup` (the chart default keeps rendering until they do), then this release; the
 environment variable is required, so a deployment without it refuses to boot, naming it.
 
+- **The topic must pre-exist with 8 partitions** (the producer's ADR 0009): the fleet allows broker auto-creation,
+  and a consumer that starts first could auto-create it with the broker's default partition count. Add it to the
+  infrastructure pre-flight (warehouse-infra), not only to this repository's text.
+- **Retention.** A fresh group starts at the earliest retained message and rebuilds the copy from the topic. If the
+  topic's retention is shorter than the horizon a plan looks ahead, shifts outside it stay unknown (the retryable 422)
+  until the producer republishes them.
+- **Dead letters are safe to replay.** After five transient failures a message is parked on
+  `warehouse.workforce-scheduling.events.dlq` and the copy stays behind on that shift. Replaying it later is safe: the
+  claim is rolled back on any failure (nothing was recorded), the version guard makes the order irrelevant, and a
+  stale replay is a counted no-op. Alert on that topic having messages.
 ## Consequences
 
 - One owner of the window: a plan that names a shift follows the calendar, a night over a clock change is its

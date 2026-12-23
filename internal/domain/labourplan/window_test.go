@@ -166,9 +166,11 @@ func TestReviseTreatsTheScheduledShiftAsContent(t *testing.T) {
 	}{
 		{named, true, 2},
 		{named, false, 2},
-		{func() Spec { n := named; n.WindowSource = WindowFromCaller; return n }(), true, 3},
-		{func() Spec { n := named; n.ScheduledShiftID = "s2"; n.WindowSource = WindowFromCaller; return n }(), true, 4},
-		{s, true, 5},
+		// Where the window came from is a provenance, not content: the same
+		// window typed explicitly is the same plan (docs/adr/0029 decision 4).
+		{func() Spec { n := named; n.WindowSource = WindowFromCaller; return n }(), false, 2},
+		{func() Spec { n := named; n.ScheduledShiftID = "s2"; n.WindowSource = WindowFromCaller; return n }(), true, 3},
+		{s, true, 4},
 	} {
 		ev, changed, err := p.Revise(tc.spec, at)
 		if err != nil || changed != tc.changed || p.Version() != tc.version {

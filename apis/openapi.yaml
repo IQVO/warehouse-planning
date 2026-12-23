@@ -1231,8 +1231,8 @@ paths:
         "409":
           description: >
             The stored version moved twice while the plan was committed (version-conflict); retry it. Or
-            the scheduled_shift_id names a shift that was cancelled (scheduled-shift-cancelled), which is
-            final: a cancel is terminal.
+            the scheduled_shift_id names a shift that was cancelled (scheduled-shift-cancelled), which
+            stays refused for as long as the shift stays cancelled: a cancel is terminal.
           content:
             application/problem+json:
               schema:
@@ -1246,7 +1246,9 @@ paths:
             (throughput-not-finite). With a scheduled_shift_id: the shift is not known to this context
             yet (scheduled-shift-unknown: its event may still be on its way, so retry the same request),
             or its window is not a number of hours the plan can hold exactly
-            (scheduled-shift-window-unrepresentable: send shift_start and hours yourself).
+            (scheduled-shift-window-unrepresentable: send shift_start and hours yourself), or the shift
+            belongs to another site than the plan's site_id (scheduled-shift-site-mismatch, final: only
+            a shift of the plan's site can succeed; the legacy shift_id is NOT compared with the shift's code).
           content:
             application/problem+json:
               schema:
@@ -2754,10 +2756,10 @@ components:
           example: "2026-11-19T06:00:00Z"
         scheduled_shift_id:
           type: string
-          minLength: 1
           description: >
             Optional id of the workforce-scheduling shift this plan is for, next to the legacy shift_id
-            (docs/adr/0029). Omitted: the plan is exactly what it always was.
+            (docs/adr/0029). Omitted: the plan is exactly what it always was. An empty string is
+            treated as omitted. The shift must belong to the plan's site_id.
           example: 0194f3c2-7b1a-7c3e-8a5d-1234567890ab
     LabourPlanResponse:
       type: object

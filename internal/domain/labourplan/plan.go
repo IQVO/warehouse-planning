@@ -274,5 +274,9 @@ func (s Spec) equal(o Spec) bool {
 		(s.ShiftStart != nil && o.ShiftStart != nil && s.ShiftStart.Equal(*o.ShiftStart))
 	a, b := s, o
 	a.ShiftStart, b.ShiftStart = nil, nil
+	// Where the window came from is provenance, not content: the same window
+	// typed explicitly is the same plan, a replay revises nothing and raises
+	// nothing (docs/adr/0029 decision 4).
+	a.WindowSource, b.WindowSource = "", ""
 	return sameStart && a == b
 }

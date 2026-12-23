@@ -72,6 +72,22 @@ func (h windowHarness) planNaming(t *testing.T, scheduledShiftID string) {
 	}
 }
 
+// planNamingWithOwnWindow stores the plan whose caller typed the window
+// [start, start+hours) next to the scheduled shift it names.
+func (h windowHarness) planNamingWithOwnWindow(t *testing.T, scheduledShiftID string, start time.Time, hours float64) {
+	t.Helper()
+	p, _, err := labourplan.New(labourplan.Spec{
+		SiteID: "WH1", ShiftID: "SHIFT-1", PathID: "pick", PlannedHeads: 7, RateUnitsPerHour: 40, Hours: hours, InstalledStations: 20,
+		ShiftStart: &start, HeadsSource: labourplan.HeadsFromRequest, ScheduledShiftID: scheduledShiftID, WindowSource: labourplan.WindowFromCaller,
+	}, driftEventAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.plans.Save(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (h windowHarness) registeredOver(t *testing.T, from, to time.Time) bool {
 	t.Helper()
 	pc, err := h.pcs.FindByProcessLocationWindow(context.Background(), "PICK", "WH1", from, to)
@@ -212,4 +228,45 @@ type failingPlans struct {
 
 func (f failingPlans) Get(context.Context, string, string, string) (*labourplan.Plan, bool, error) {
 	return nil, false, f.err
+}
+
+// Caller wins everywhere: a plan whose caller typed the window gives the LABOR
+// constraint that window, not the shift's, and the shift moving on or being
+// cancelled does not move it.
+func TestLaborConsumerWindow_ACallersOwnWindowIsTheConstraintsWindow(t *testing.T) {
+	h := newWindowHarness()
+	h.schedule(t, "shift-1", 1)
+	own := shiftWindowFrom.Add(2 * time.Hour)
+	h.planNamingWithOwnWindow(t, "shift-1", own, 6)
+	if err := h.deliver(t, "evt-1", 10); err != nil {
+		t.Fatal(err)
+	}
+	if !h.registeredOver(t, own, own.Add(6*time.Hour)) {
+		t.Fatal("the LABOR constraint is not over the caller's own window")
+	}
+	if h.registeredOver(t, shiftWindowFrom, shiftWindowTo) || h.laborRegistered(t) {
+		t.Fatal("the constraint also took the shift's or the event-time window")
+	}
+}
+
+// A plan stored before the site check may name a shift of another site: its
+// window is not another site's to take, the event-time window stays.
+func TestLaborConsumerWindow_AShiftOfAnotherSiteIsNotUsed(t *testing.T) {
+	h := newWindowHarness()
+	s, err := scheduledshift.New(scheduledshift.Params{
+		ID: "elsewhere", Site: "WH-OTHER", ShiftDate: "2026-11-19", Code: "SHIFT-1", StartsAt: shiftWindowFrom, EndsAt: shiftWindowTo, Version: 1, AsOf: driftEventAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.shifts.Record(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	h.planNaming(t, "elsewhere")
+	if err := h.deliver(t, "evt-1", 10); err != nil {
+		t.Fatal(err)
+	}
+	if !h.laborRegistered(t) || h.registeredOver(t, shiftWindowFrom, shiftWindowTo) {
+		t.Fatal("another site's window was used")
+	}
 }

@@ -100,6 +100,7 @@ Held equal to `allProblemTypes()` by
 | `missing-planned-heads` | 422 | RETRYABLE |
 | `labour-plan-not-found` | 404 | RETRYABLE |
 | `scheduled-shift-unknown` | 422 | RETRYABLE |
+| `scheduled-shift-site-mismatch` | 422 | FINAL |
 | `scheduled-shift-cancelled` | 409 | FINAL |
 | `scheduled-shift-window-unrepresentable` | 422 | RETRYABLE |
 | `version-conflict` | 409 | RETRYABLE |
@@ -179,7 +180,10 @@ Held equal to `allProblemTypes()` by
 
 `scheduled-shift-cancelled` (409) is FINAL on purpose: a cancel is terminal
 (workforce-scheduling ADR 0009: no higher-versioned schedule follows it), so
-the identical request is refused for ever -- state that only ever moves one way.
+the identical request is refused while the shift stays cancelled -- state that
+only ever moves one way. `scheduled-shift-site-mismatch` (422) is FINAL for the
+same reason: a scheduled shift never changes its site, so only another
+`scheduled_shift_id` (one of the plan's site) can succeed.
 
 ### No OUTCOME entry today
 

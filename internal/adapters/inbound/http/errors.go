@@ -215,6 +215,9 @@ func problemCatalog() []struct {
 		// events and can simply be BEHIND the caller (read-your-own-writes across
 		// two contexts): the shift becomes known when its event lands (docs/adr/0029).
 		{usecases.ErrScheduledShiftUnknown, problemInfo{"scheduled-shift-unknown", "The scheduled shift is not known to this context yet; retry once its event has arrived", replayRetryable}},
+		// FINAL: a shift never changes its site, so the refusal cannot become a
+		// success by retrying; send the id of a shift of the plan's site.
+		{usecases.ErrScheduledShiftSiteMismatch, problemInfo{"scheduled-shift-site-mismatch", "The scheduled shift belongs to another site than the labour plan", replayFinal}},
 		// FINAL: a cancel is terminal (workforce-scheduling ADR 0009: no
 		// higher-versioned schedule follows it), state that only moves one way.
 		{usecases.ErrScheduledShiftCancelled, problemInfo{"scheduled-shift-cancelled", "The scheduled shift was cancelled", replayFinal}},
@@ -344,7 +347,7 @@ func isRequirementValidation(err error) bool {
 		labourplan.ErrRequiredField, labourplan.ErrInvalidCount, labourplan.ErrHeadsExceedStations,
 		labourplan.ErrInvalidRate, labourplan.ErrInvalidHours, labourplan.ErrThroughputNotFinite,
 		usecases.ErrMissingPlannedHeads,
-		usecases.ErrScheduledShiftUnknown, labourplan.ErrWindowUnrepresentable,
+		usecases.ErrScheduledShiftUnknown, usecases.ErrScheduledShiftSiteMismatch, labourplan.ErrWindowUnrepresentable,
 	} {
 		if errors.Is(err, target) {
 			return true

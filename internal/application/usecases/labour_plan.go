@@ -29,6 +29,12 @@ var (
 	// way), so the refusal is retryable (docs/adr/0029 decision 4).
 	ErrScheduledShiftUnknown = errors.New("usecases: the scheduled shift is not known to this context yet")
 
+	// ErrScheduledShiftSiteMismatch is returned when the plan names a
+	// scheduled shift of ANOTHER site than the plan's own: the id resolves, and
+	// still must not give a site the hours of another one. A shift never
+	// changes its site, so the refusal is final.
+	ErrScheduledShiftSiteMismatch = errors.New("usecases: the scheduled shift belongs to another site than the labour plan")
+
 	// ErrScheduledShiftCancelled is returned when the plan names a scheduled
 	// shift that was cancelled: a cancel is terminal.
 	ErrScheduledShiftCancelled = errors.New("usecases: the scheduled shift was cancelled")

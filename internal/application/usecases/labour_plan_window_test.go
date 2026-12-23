@@ -375,3 +375,92 @@ func TestScheduledShiftWindow_PropagatesStoreFailures(t *testing.T) {
 		t.Fatalf("err = %v, want the plan store's failure", err)
 	}
 }
+
+func (f *windowFixture) scheduleAt(t *testing.T, id, site string, version int64) {
+	t.Helper()
+	s, err := scheduledshift.New(scheduledshift.Params{
+		ID: id, Site: site, ShiftDate: "2026-12-21", Code: "NIGHT", StartsAt: nightFrom, EndsAt: nightTo, Version: version, AsOf: planCommitAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.shifts.Record(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A plan takes the window of a shift of its own site only, whatever else the
+// caller sent; nothing is stored or published.
+func TestCommitLabourPlan_AShiftOfAnotherSiteIsRefused(t *testing.T) {
+	f := newWindowFixture()
+	f.scheduleAt(t, "other", "WH-OTHER", 1)
+	for name, cmd := range map[string]CommitLabourPlanCommand{
+		"only the id":   onlyTheShift("other"),
+		"a full window": func() CommitLabourPlanCommand { c := planCmd(heads(7)); c.ScheduledShiftID = "other"; return c }(),
+	} {
+		if _, err := f.commit.Handle(context.Background(), cmd); !errors.Is(err, ErrScheduledShiftSiteMismatch) {
+			t.Fatalf("%s: err = %v, want ErrScheduledShiftSiteMismatch", name, err)
+		}
+	}
+	if len(f.outbox.Messages()) != 0 {
+		t.Fatal("a refused commit queued an event")
+	}
+	// A cancelled shift of another site is the site's problem first: the shift
+	// is not this site's to cancel or to plan over.
+	f.cancelAt(t, "other-gone", "WH-OTHER", 2)
+	if _, err := f.commit.Handle(context.Background(), onlyTheShift("other-gone")); !errors.Is(err, ErrScheduledShiftSiteMismatch) {
+		t.Fatalf("err = %v, want ErrScheduledShiftSiteMismatch before cancelled", err)
+	}
+}
+
+func (f *windowFixture) cancelAt(t *testing.T, id, site string, version int64) {
+	t.Helper()
+	s, err := scheduledshift.New(scheduledshift.Params{ID: id, Site: site, ShiftDate: "2026-12-21", Code: "NIGHT", Cancelled: true, Version: version, AsOf: planCommitAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.shifts.Record(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Plans stored before the site check can name another site's shift: the reader
+// the labor consumer uses finds nothing for them (the event-time fallback).
+func TestScheduledShiftWindow_ADifferentSiteIsNotFound(t *testing.T) {
+	f := newWindowFixture()
+	f.schedule(t, "shift-1", 1, nightFrom, nightTo)
+	if _, err := f.commit.Handle(context.Background(), onlyTheShift("shift-1")); err != nil {
+		t.Fatal(err)
+	}
+	f.scheduleAt(t, "shift-1", "WH-OTHER", 2) // the copy now says another site (a producer that moved the shift)
+	reader := &ScheduledShiftWindow{Plans: f.plans, Shifts: f.shifts}
+	if _, _, found, err := reader.For(context.Background(), "SIM1", "S1", "PICK"); found || err != nil {
+		t.Fatalf("found=%v err=%v for a shift of another site, want the fallback", found, err)
+	}
+}
+
+// Caller wins everywhere: a plan whose window the caller typed gives the
+// constraint that window, whatever the shift says or becomes.
+func TestScheduledShiftWindow_ACallersWindowIsTheConstraintsWindow(t *testing.T) {
+	f := newWindowFixture()
+	f.schedule(t, "shift-1", 1, nightFrom, nightTo)
+	start := nightFrom.Add(2 * time.Hour)
+	cmd := planCmd(heads(7))
+	cmd.ScheduledShiftID, cmd.ShiftStart, cmd.Hours = "shift-1", &start, hoursOf(6)
+	if _, err := f.commit.Handle(context.Background(), cmd); err != nil {
+		t.Fatal(err)
+	}
+	reader := &ScheduledShiftWindow{Plans: f.plans, Shifts: f.shifts}
+	for _, step := range []string{"the shift as it was", "the shift rescheduled", "the shift cancelled"} {
+		switch step {
+		case "the shift rescheduled":
+			f.schedule(t, "shift-1", 2, nightFrom.Add(5*time.Hour), nightTo.Add(5*time.Hour))
+		case "the shift cancelled":
+			f.cancel(t, "shift-1", 3)
+		}
+		from, to, found, err := reader.For(context.Background(), "SIM1", "S1", "PICK")
+		if err != nil || !found || !from.Equal(start) || !to.Equal(start.Add(6*time.Hour)) {
+			t.Fatalf("%s: For = %v %v %v %v, want the plan's own window %v-%v", step, from, to, found, err, start, start.Add(6*time.Hour))
+		}
+	}
+}
