@@ -60,6 +60,21 @@ func goldenShiftEvents(t *testing.T) map[string][]byte {
 	return out
 }
 
+// putUntilVersion repeats the PUT until the plan answers 200 at version want.
+func putUntilVersion(t *testing.T, s *service, body string, want int64) planAnswer {
+	t.Helper()
+	var got planAnswer
+	waitFor(t, 90*time.Second, "the PUT to follow the reschedule", func() bool {
+		status, raw := s.try(http.MethodPut, nightPlanPath, body)
+		if status != http.StatusOK {
+			return false
+		}
+		mustDecode(t, raw, &got)
+		return got.Version == want
+	})
+	return got
+}
+
 type planAnswer struct {
 	ScheduledShiftID string  `json:"scheduled_shift_id"`
 	WindowSource     string  `json:"window_source"`
@@ -123,15 +138,7 @@ func TestScheduledShiftOwnsTheWindowOnRealPostgresAndKafka(t *testing.T) {
 
 	// 3. The golden reschedule (higher version) moves the window on the next PUT.
 	produce(t, brokers, topicScheduling, kafkago.Message{Key: key, Value: golden["rescheduled"]})
-	var moved planAnswer
-	waitFor(t, 90*time.Second, "the PUT to follow the reschedule", func() bool {
-		status, raw := s.try(http.MethodPut, nightPlanPath, onlyTheShift)
-		if status != http.StatusOK {
-			return false
-		}
-		mustDecode(t, raw, &moved)
-		return moved.Version == 2
-	})
+	moved := putUntilVersion(t, s, onlyTheShift, 2)
 	if moved.ShiftStart != "2026-12-22T02:00:00Z" || moved.Hours != 8 {
 		t.Fatalf("moved = %+v, want the rescheduled window 23:00-03:00 for 8 h", moved)
 	}
@@ -142,6 +149,11 @@ func TestScheduledShiftOwnsTheWindowOnRealPostgresAndKafka(t *testing.T) {
 	assertProblem(t, raw, "scheduled-shift-cancelled")
 
 	// 5. The outbound event names the shift (additive, optional) on both versions.
+	assertCommittedEventsNameTheShift(t, brokers)
+}
+
+func assertCommittedEventsNameTheShift(t *testing.T, brokers []string) {
+	t.Helper()
 	for i, m := range consumeAll(t, brokers, topicEvents, 2) {
 		env := assertEnvelope(t, m, "events")
 		var data struct {

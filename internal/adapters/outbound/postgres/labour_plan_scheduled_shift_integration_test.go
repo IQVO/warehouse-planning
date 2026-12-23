@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/postgres"
 	"github.com/claudioed/warehouse-planning/internal/domain/labourplan"
@@ -52,6 +53,20 @@ func TestMigration0021_UpgradeKeepsStoredPlansAndTheChecksHold(t *testing.T) {
 		t.Fatalf("plan = %+v v%d, want the legacy plan untouched", s, plan.Version())
 	}
 
+	assertWindowChecksHold(t, pool)
+
+	nameTheShift(t, plan)
+	if err := repo.Save(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	assertDownKeepsTheWindow(t, pool, m)
+}
+
+// The columns refuse a half-set pair, an unknown source and a blank id, whatever
+// the writer.
+func assertWindowChecksHold(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
 	const cols = `(site_id, shift_id, path_id, planned_heads, rate_units_per_hour, hours, installed_stations, heads_source, version, scheduled_shift_id, window_source)`
 	for name, q := range map[string]string{
 		"a shift without a source":   `INSERT INTO labour_plans ` + cols + ` VALUES ('SIM1', 'S2', 'PICK', 1, 10, 8, 2, 'request', 1, 'x', NULL)`,
@@ -63,18 +78,12 @@ func TestMigration0021_UpgradeKeepsStoredPlansAndTheChecksHold(t *testing.T) {
 			t.Errorf("%s: the table accepted a row the domain refuses", name)
 		}
 	}
+}
 
-	revised, _, err := plan.Revise(func() labourplan.Spec {
-		s := plan.Spec()
-		s.ScheduledShiftID, s.WindowSource = "0194f3c2-7b1a-7c3e-8a5d-1234567890ab", labourplan.WindowFromScheduledShift
-		return s
-	}(), plan.Spec().ShiftStart.UTC())
-	if err != nil || revised.ScheduledShiftID == "" {
-		t.Fatalf("revise: %v %+v", err, revised)
-	}
-	if err := repo.Save(ctx, plan); err != nil {
-		t.Fatal(err)
-	}
+// The down migration forgets the shift and keeps the window; up again works.
+func assertDownKeepsTheWindow(t *testing.T, pool *pgxpool.Pool, m *migrate.Migrate) {
+	t.Helper()
+	ctx := context.Background()
 	if err := m.Migrate(20); err != nil {
 		t.Fatalf("down 0021: %v", err)
 	}
@@ -84,5 +93,15 @@ func TestMigration0021_UpgradeKeepsStoredPlansAndTheChecksHold(t *testing.T) {
 	}
 	if err := m.Up(); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// nameTheShift revises the plan to name a scheduled shift.
+func nameTheShift(t *testing.T, plan *labourplan.Plan) {
+	t.Helper()
+	spec := plan.Spec()
+	spec.ScheduledShiftID, spec.WindowSource = "0194f3c2-7b1a-7c3e-8a5d-1234567890ab", labourplan.WindowFromScheduledShift
+	if revised, _, err := plan.Revise(spec, spec.ShiftStart.UTC()); err != nil || revised.ScheduledShiftID == "" {
+		t.Fatalf("revise: %v %+v", err, revised)
 	}
 }
