@@ -56,7 +56,7 @@ Requirement side (docs/adr/0023; REST only, **no MCP tool and no A2A skill**, de
 
 - `PUT /workload-forecasts/{site_id}/{path_id}`            -> `ReceiveWorkloadForecast` (201 new, 200 replaced or unchanged; no Idempotency-Key)
 - `GET /workload-forecasts/{site_id}/{path_id}`            -> `GetWorkloadForecast`
-- `PUT /labour-plans/{site_id}/{shift_id}/{path_id}`       -> `CommitLabourPlan` (omitted planned_heads derived from the stored forecast in [shift_start, shift_start + hours), else 422 missing-planned-heads)
+- `PUT /labour-plans/{site_id}/{shift_id}/{path_id}`       -> `CommitLabourPlan` (omitted planned_heads derived from the stored forecast in [shift_start, shift_start + hours), else 422 missing-planned-heads; an optional `scheduled_shift_id` fills an omitted shift_start/hours from the local copy of workforce-scheduling's shift, the caller's value always wins, response header `Window-Source`: 422 scheduled-shift-unknown (retryable), 422 scheduled-shift-window-unrepresentable, 409 scheduled-shift-cancelled; ADR 0029)
 - `GET /labour-plans/{site_id}/{shift_id}/{path_id}`       -> `GetLabourPlan`
 - `GET /labour-plans?site_id=&shift_id=&limit=&cursor=`    -> `ListLabourPlans` (both filters required)
 

@@ -253,6 +253,12 @@ checked in here).
   drift, zero included, so a drift that clears and returns is raised again. Never change the plan
   or the committed heads because of a drift. Committed heads are a read model
   (`labourplan.Commitment`, table `labour_plan_commitments`), not an aggregate.
+- **Scheduled shift** (`internal/domain/scheduledshift`, ADR 0029): a local copy of workforce-scheduling's
+  `ShiftScheduled`/`ShiftCancelled` (`scheduled_shifts`), one `Shift` per `scheduled_shift_id`, replaced only by a
+  HIGHER version (`Shift.Supersedes`); a cancel is a window-less row, a tombstone when it arrives first. A
+  `LabourPlan` may name one (`Spec.ScheduledShiftID` next to the legacy `ShiftID`, with its `WindowSource`
+  `caller|scheduled-shift`, set exactly when it is named); `labourplan.WindowHours` is the real elapsed length held
+  exactly (`ShiftEnd(start, hours)` reaches the shift's end) or `ErrWindowUnrepresentable`.
 - **Labour standard**: a local copy of labor-performance's facts (`labor_standards`), resolved at
   read time by `laborstandard.Resolve` (site-specific beats site-wide, then the latest
   `effective_from`); a missing standard makes the requirement "unknown", never guessed. The code

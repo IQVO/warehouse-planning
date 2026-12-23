@@ -218,6 +218,11 @@ const sidebars: SidebarsConfig = {
           label: '0028 Task completions read the event site',
           href: '/docs/adr/0028-task-completions-are-attributed-to-the-events-own-site',
         },
+        {
+          type: 'link',
+          label: '0029 The scheduled shift owns the shift window',
+          href: '/docs/adr/0029-the-scheduled-shift-owns-the-shift-window',
+        },
       ],
     },
   ],
