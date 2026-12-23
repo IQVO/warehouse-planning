@@ -257,7 +257,7 @@ checked in here).
   `ShiftScheduled`/`ShiftCancelled` (`scheduled_shifts`), one `Shift` per `scheduled_shift_id`, replaced only by a
   HIGHER version (`Shift.Supersedes`); a cancel is a window-less row, a tombstone when it arrives first. A
   `LabourPlan` may name one (`Spec.ScheduledShiftID` next to the legacy `ShiftID`, with its `WindowSource`
-  `caller|scheduled-shift`, set exactly when it is named); `labourplan.WindowHours` is the real elapsed length held
+  `caller|scheduled-shift`, set exactly when it is named); the window source is provenance, not content (`Spec.equal` ignores it: replaying the shift's own window typed explicitly revises nothing); `labourplan.WindowHours` is the real elapsed length held
   exactly (`ShiftEnd(start, hours)` reaches the shift's end) or `ErrWindowUnrepresentable`.
 - **Labour standard**: a local copy of labor-performance's facts (`labor_standards`), resolved at
   read time by `laborstandard.Resolve` (site-specific beats site-wide, then the latest
