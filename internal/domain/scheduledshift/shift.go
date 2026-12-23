@@ -79,16 +79,19 @@ type Params struct {
 // microsecond precision (the column's); an instant with finer precision is
 // refused, never truncated.
 func New(p Params) (Shift, error) {
-	switch {
-	case p.ID == "":
+	if p.ID == "" {
 		return Shift{}, fmt.Errorf("%w: scheduled_shift_id is required", ErrInvalid)
-	case p.Site == "":
+	}
+	if p.Site == "" {
 		return Shift{}, fmt.Errorf("%w: site is required", ErrInvalid)
-	case p.Code == "":
+	}
+	if p.Code == "" {
 		return Shift{}, fmt.Errorf("%w: shift_code is required", ErrInvalid)
-	case p.Version < 1:
+	}
+	if p.Version < 1 {
 		return Shift{}, fmt.Errorf("%w: version must be at least 1", ErrInvalid)
-	case p.AsOf.IsZero():
+	}
+	if p.AsOf.IsZero() {
 		return Shift{}, fmt.Errorf("%w: the event time is required", ErrInvalid)
 	}
 	day, err := time.Parse(time.DateOnly, p.ShiftDate)
