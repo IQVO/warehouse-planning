@@ -356,6 +356,10 @@ func TestScheduledShiftWindow_ReadsTheShiftTheStoredPlanNames(t *testing.T) {
 	if _, _, found, err := reader.For(ctx, "SIM1", "S1", "PICK"); found || err != nil {
 		t.Fatalf("cancelled: found=%v err=%v, want the fallback", found, err)
 	}
+}
+
+func TestScheduledShiftWindow_ANilOrUnwiredReaderFindsNothing(t *testing.T) {
+	ctx := context.Background()
 	var none *ScheduledShiftWindow
 	if _, _, found, err := none.For(ctx, "SIM1", "S1", "PICK"); found || err != nil {
 		t.Fatal("a nil reader finds nothing")

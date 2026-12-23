@@ -164,18 +164,6 @@ func TestConsumerSpecs_OneConsumerPerRequiredGroup(t *testing.T) {
 	if !ok || pf.name != "process-flows" || pf.topic != inboundkafka.ProcessPathManagementTopic {
 		t.Fatalf("process flow consumer spec = %+v, want process-flows on warehouse.process-path-management.events", pf)
 	}
-	// ADR 0029 decision 8: the labor consumer reads the scheduled shift's window
-	// of the plan; a composition root that forgets to hand it over silently
-	// keeps the event-time window.
-	lc, ok := byEnv["LABOR_CAPACITY_CONSUMER_GROUP"]
-	if !ok {
-		t.Fatal("no labor capacity consumer spec")
-	}
-	built := lc.build([]string{"kafka.invalid:9092"}, "g")
-	defer func() { _ = built.Close() }()
-	if labor, ok := built.(*inboundkafka.LaborCapacityConsumer); !ok || labor.Windows == nil {
-		t.Fatalf("labor consumer = %T, want one with its scheduled shift window reader wired", built)
-	}
 	ss, ok := byEnv["SCHEDULED_SHIFT_CONSUMER_GROUP"]
 	if !ok || ss.name != "scheduled-shifts" || ss.topic != inboundkafka.WorkforceSchedulingTopic {
 		t.Fatalf("scheduled shift consumer spec = %+v, want scheduled-shifts on warehouse.workforce-scheduling.events", ss)
@@ -300,4 +288,22 @@ func TestMigrationsDatabaseURL(t *testing.T) {
 	if got := migrationsDatabaseURL(pooled); got != direct {
 		t.Errorf("set MIGRATIONS_DATABASE_URL: got %q, want the direct DSN %q", got, direct)
 	}
+}
+
+// ADR 0029 decision 8: the labor consumer reads the scheduled shift's window of
+// the plan; a composition root that forgets to hand it over silently keeps the
+// event-time window.
+func TestConsumerSpecs_TheLaborConsumerGetsTheScheduledShiftWindowReader(t *testing.T) {
+	for _, spec := range consumerSpecs(adapters{}, runtimeEnv{}, nil, nil, quietLogger()) {
+		if spec.groupEnv != "LABOR_CAPACITY_CONSUMER_GROUP" {
+			continue
+		}
+		built := spec.build([]string{"kafka.invalid:9092"}, "g")
+		defer func() { _ = built.Close() }()
+		if labor, ok := built.(*inboundkafka.LaborCapacityConsumer); !ok || labor.Windows == nil {
+			t.Fatalf("labor consumer = %T, want one with its scheduled shift window reader wired", built)
+		}
+		return
+	}
+	t.Fatal("no labor capacity consumer spec")
 }
