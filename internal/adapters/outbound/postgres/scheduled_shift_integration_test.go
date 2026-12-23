@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/golang-migrate/migrate/v4"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/postgres"
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/repocontract"
@@ -165,10 +166,7 @@ func TestMigration0020_ChecksCollationAndDownUp(t *testing.T) {
 			t.Fatalf("insert %q: %v", id, err)
 		}
 	}
-	var collation string
-	if err := pool.QueryRow(ctx, `SELECT collation_name FROM information_schema.columns WHERE table_name = 'scheduled_shifts' AND column_name = 'scheduled_shift_id'`).Scan(&collation); err != nil || collation != "C" {
-		t.Fatalf("scheduled_shift_id collation = %q, %v; want C", collation, err)
-	}
+	assertCollatedC(t, pool, "scheduled_shifts", "scheduled_shift_id", "site", "shift_code", "reason_code")
 	m, err := migrate.New("file://"+migrationsDir(t), databaseURL)
 	if err != nil {
 		t.Fatal(err)
@@ -183,5 +181,19 @@ func TestMigration0020_ChecksCollationAndDownUp(t *testing.T) {
 	}
 	if err := m.Up(); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// assertCollatedC fails for every named text column of the table that is not
+// COLLATE "C": opaque ids, sites and codes are compared byte for byte, so a
+// column left on the database default would equate ids a "C" column keeps apart.
+func assertCollatedC(t *testing.T, pool *pgxpool.Pool, table string, columns ...string) {
+	t.Helper()
+	for _, column := range columns {
+		var collation *string
+		err := pool.QueryRow(context.Background(), `SELECT collation_name FROM information_schema.columns WHERE table_name = $1 AND column_name = $2`, table, column).Scan(&collation)
+		if err != nil || collation == nil || *collation != "C" {
+			t.Errorf("%s.%s collation = %v, %v; want C", table, column, collation, err)
+		}
 	}
 }

@@ -54,6 +54,7 @@ func TestMigration0021_UpgradeKeepsStoredPlansAndTheChecksHold(t *testing.T) {
 	}
 
 	assertWindowChecksHold(t, pool)
+	assertCollatedC(t, pool, "labour_plans", "scheduled_shift_id")
 
 	nameTheShift(t, plan)
 	if err := repo.Save(ctx, plan); err != nil {
