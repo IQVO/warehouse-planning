@@ -32,6 +32,7 @@ const (
 	pinnedFulfillmentSpec        = "testdata/fulfillment-execution.asyncapi.yaml"
 	pinnedOrderManagementSpec    = "testdata/order-management.asyncapi.yaml"
 	pinnedWorkforceSpec          = "testdata/workforce-management.asyncapi.yaml"
+	pinnedSchedulingSpec         = "testdata/workforce-scheduling.asyncapi.yaml"
 	pinnedSelfSpec               = "testdata/warehouse-planning.asyncapi.yaml"
 	contractTestObservedLocation = "SIM1"
 	contractTestDemandSite       = "SIM1"
@@ -50,6 +51,11 @@ type pinnedAsyncAPI struct {
 type pinnedChannel struct {
 	Subscribe *pinnedOperation `yaml:"subscribe"`
 	Publish   *pinnedOperation `yaml:"publish"`
+
+	// AsyncAPI 3.0 (workforce-scheduling's file): the topic is the channel's
+	// address and the messages are a named map (see channelMessageRefsV3).
+	Address  string                      `yaml:"address"`
+	Messages map[string]pinnedMessageRef `yaml:"messages"`
 }
 
 type pinnedOperation struct {
@@ -336,4 +342,24 @@ func cloneMap(v any) any {
 // (the consumers log skips at INFO/WARN by design; the tests assert state).
 func contractLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// channelMessageRefsV3 returns the components/messages names the AsyncAPI 3.0
+// channel whose ADDRESS is topic lists (workforce-scheduling's file: the key of
+// a 3.0 channel is a name, the topic is its address).
+func (d *pinnedAsyncAPI) channelMessageRefsV3(t *testing.T, topic string) []string {
+	t.Helper()
+	var names []string
+	for _, ch := range d.Channels {
+		if ch.Address != topic {
+			continue
+		}
+		for _, ref := range ch.Messages {
+			names = append(names, refLastName(t, ref.Ref))
+		}
+	}
+	if len(names) == 0 {
+		t.Fatalf("pinned AsyncAPI 3.0 spec has no channel with address %q listing messages", topic)
+	}
+	return names
 }

@@ -32,6 +32,7 @@ const (
 	envObservedGroup       = "OBSERVED_CAPACITY_CONSUMER_GROUP"
 	envLaborStandardGroup  = "LABOR_STANDARD_CONSUMER_GROUP"
 	envProcessFlowGroup    = "PROCESS_FLOW_CONSUMER_GROUP"
+	envScheduledShiftGroup = "SCHEDULED_SHIFT_CONSUMER_GROUP"
 	envDemandSiteID        = "DEMAND_SITE_ID"
 	envOutboxRelayInterval = "OUTBOX_RELAY_INTERVAL"
 	envOutboxMaxAttempts   = "OUTBOX_MAX_ATTEMPTS"
@@ -65,10 +66,10 @@ type runtimeEnv struct {
 	demandSiteID string
 }
 
-// consumerGroupEnvs are the seven Kafka consumers of cmd/api, each with the
+// consumerGroupEnvs are the eight Kafka consumers of cmd/api, each with the
 // env var that carries its STABLE group id (never a literal, never a default:
 // a default would let a locally run process join the live group).
-var consumerGroupEnvs = []string{envLaborGroup, envStorageGroup, envDemandConsumerGrp, envDockGroup, envObservedGroup, envLaborStandardGroup, envProcessFlowGroup}
+var consumerGroupEnvs = []string{envLaborGroup, envStorageGroup, envDemandConsumerGrp, envDockGroup, envObservedGroup, envLaborStandardGroup, envProcessFlowGroup, envScheduledShiftGroup}
 
 // loadRuntime validates the environment before anything is opened or bound:
 // DATABASE_URL, KAFKA_BROKERS, every consumer group and DEMAND_SITE_ID are
@@ -158,7 +159,7 @@ type consumerSpec struct {
 	build                 func(brokers []string, group string) runner
 }
 
-// consumerSpecs lists the seven consumers; they are always on. encoder is the
+// consumerSpecs lists the eight consumers; they are always on. encoder is the
 // fan-out encoder the labor consumer's labour plan drift outboxes with.
 func consumerSpecs(ad adapters, rt runtimeEnv, register *usecases.RegisterProcessCapacityConstraint, encoder ports.EventEncoder, logger *slog.Logger) []consumerSpec {
 	return []consumerSpec{
@@ -203,6 +204,12 @@ func consumerSpecs(ad adapters, rt runtimeEnv, register *usecases.RegisterProces
 			record := &usecases.RecordProcessFlow{UoW: ad.uow, ProcessedEvents: ad.processedEvents, Flows: ad.processFlows}
 			return inboundkafka.NewProcessFlowConsumer(brokers, group, record, newProcessFlowMetrics(logger), logger)
 		}},
+		// ADR 0029: workforce-scheduling's scheduled shifts, into the local copy
+		// a labour plan fills its shift window from.
+		{"scheduled-shifts", inboundkafka.WorkforceSchedulingTopic, envScheduledShiftGroup, func(brokers []string, group string) runner {
+			record := &usecases.RecordScheduledShift{UoW: ad.uow, ProcessedEvents: ad.processedEvents, Shifts: ad.scheduledShifts}
+			return inboundkafka.NewScheduledShiftConsumer(brokers, group, record, ad.shiftMetrics, logger)
+		}},
 	}
 }
 
@@ -213,6 +220,18 @@ func newProcessFlowMetrics(logger *slog.Logger) ports.ProcessFlowMetrics {
 	metrics, err := telemetry.NewProcessFlowMetrics()
 	if err != nil {
 		logger.Warn("process flow metrics not registered; the consumer runs without its counter", "error", err)
+		return nil
+	}
+	return metrics
+}
+
+// newScheduledShiftMetrics builds the scheduled shift message counter and the
+// window-disagreement counter; a failure to register them runs the service
+// un-instrumented (a nil port is a no-op), never refuses to boot.
+func newScheduledShiftMetrics(logger *slog.Logger) *telemetry.ScheduledShiftMetrics {
+	metrics, err := telemetry.NewScheduledShiftMetrics()
+	if err != nil {
+		logger.Warn("scheduled shift metrics not registered; the service runs without its counters", "error", err)
 		return nil
 	}
 	return metrics

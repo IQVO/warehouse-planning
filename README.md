@@ -167,6 +167,7 @@ facts (one pinned consumer group each; DLQ at `<topic>.dlq`):
 | `warehouse.fulfillment.events` | `TaskCompleted` | `OBSERVED_CAPACITY_CONSUMER_GROUP` | observed-capacity buckets |
 | `warehouse.labor-performance.events` | `LaborStandardDefined`, `LaborStandardRevised` (ADR 0022) | `LABOR_STANDARD_CONSUMER_GROUP` (chart default `warehouse-planning-labor-standards`) | the `labor_standards` copy |
 | `warehouse.process-path-management.events` | `ProcessFlowDefined`, `ProcessFlowRevised`, `ProcessFlowRetired` (ADR 0025) | `PROCESS_FLOW_CONSUMER_GROUP` (chart default `warehouse-planning-process-flows`) | the `process_flows` copy; a message applies only when its `version` is greater than the stored one |
+| `warehouse.workforce-scheduling.events` | `ShiftScheduled`, `ShiftCancelled` (ADR 0029) | `SCHEDULED_SHIFT_CONSUMER_GROUP` (chart default `warehouse-planning-scheduled-shifts`) | the `scheduled_shifts` copy; a message applies only when its `version` is higher than the stored one, a cancel that arrives first is a tombstone; a labour plan that names a `scheduled_shift_id` fills an omitted `shift_start` and `hours` from it |
 
 The projector consumes `warehouse.warehouse-planning.analytics` under
 `ANALYTICS_CONSUMER_GROUP`.
@@ -194,7 +195,7 @@ missing variable, unless `DATABASE_URL`, `KAFKA_BROKERS`,
 `LABOR_CAPACITY_CONSUMER_GROUP`, `STORAGE_CAPACITY_CONSUMER_GROUP`,
 `DEMAND_CONSUMER_GROUP`, `DOCK_APPOINTMENT_CONSUMER_GROUP`,
 `OBSERVED_CAPACITY_CONSUMER_GROUP`, `LABOR_STANDARD_CONSUMER_GROUP`,
-`PROCESS_FLOW_CONSUMER_GROUP` and `DEMAND_SITE_ID` are set
+`PROCESS_FLOW_CONSUMER_GROUP`, `SCHEDULED_SHIFT_CONSUMER_GROUP` and `DEMAND_SITE_ID` are set
 (`EVENT_PUBLISHER=log` is refused, and so is the retired
 `INBOUND_DEMAND_CONSUMER_GROUP` of the old inbound-receiving appointment source, ADR 0020).
 
@@ -203,7 +204,7 @@ docker compose up -d --wait   # Postgres :55432 (planning/planning/planning) + K
                               # (KAFKA_HOST_PORT=19092 picks a free broker port)
 export DATABASE_URL='postgres://planning:planning@localhost:55432/planning?sslmode=disable'
 export KAFKA_BROKERS=localhost:9092 DEMAND_SITE_ID=SIM1
-export LABOR_CAPACITY_CONSUMER_GROUP=wp-local-labor STORAGE_CAPACITY_CONSUMER_GROUP=wp-local-storage DEMAND_CONSUMER_GROUP=wp-local-demand DOCK_APPOINTMENT_CONSUMER_GROUP=wp-local-dock-appointments OBSERVED_CAPACITY_CONSUMER_GROUP=wp-local-observed-capacity LABOR_STANDARD_CONSUMER_GROUP=wp-local-labor-standards PROCESS_FLOW_CONSUMER_GROUP=wp-local-process-flows
+export LABOR_CAPACITY_CONSUMER_GROUP=wp-local-labor STORAGE_CAPACITY_CONSUMER_GROUP=wp-local-storage DEMAND_CONSUMER_GROUP=wp-local-demand DOCK_APPOINTMENT_CONSUMER_GROUP=wp-local-dock-appointments OBSERVED_CAPACITY_CONSUMER_GROUP=wp-local-observed-capacity LABOR_STANDARD_CONSUMER_GROUP=wp-local-labor-standards PROCESS_FLOW_CONSUMER_GROUP=wp-local-process-flows SCHEDULED_SHIFT_CONSUMER_GROUP=wp-local-scheduled-shifts
 go run ./cmd/api              # migrations run automatically at startup; listens on :8080
 ```
 
@@ -225,6 +226,7 @@ go run ./cmd/api              # migrations run automatically at startup; listens
 | `OBSERVED_CAPACITY_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.fulfillment.events` (ADR 0017) |
 | `LABOR_STANDARD_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.labor-performance.events` (ADR 0022; chart default `warehouse-planning-labor-standards`) |
 | `PROCESS_FLOW_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.process-path-management.events` (ADR 0025; chart default `warehouse-planning-process-flows`) |
+| `SCHEDULED_SHIFT_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.workforce-scheduling.events` (ADR 0029; chart default `warehouse-planning-scheduled-shifts`) |
 | `DEMAND_SITE_ID` | **required** | the fallback site for consumed orders whose event carries no `site_id` (ADR 0021), and for task completions whose event carries no `site_id` (ADR 0028); dock appointments carry their own `site_id` |
 | `EVENT_PUBLISHER` | *(unset = `kafka`)* | only `kafka` is accepted; `log` is refused at boot (ADR 0016) |
 | `HTTP_ADDR` | `:8080` | REST listen address |

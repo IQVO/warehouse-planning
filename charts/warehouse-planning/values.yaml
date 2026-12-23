@@ -252,6 +252,18 @@ processFlow:
   # starts from the earliest retained message and rebuilds the copy.
   consumerGroup: "warehouse-planning-process-flows"
 
+# Scheduled shift consumer (docs/adr/0029): workforce-scheduling's ShiftScheduled /
+# ShiftCancelled events (warehouse.workforce-scheduling.events, its INTEGRATION
+# topic) into the local copy of the scheduled shifts a labour plan fills its
+# shift window from. ALWAYS on (docs/adr/0016): the chart refuses to render
+# while the value is empty. The topic must exist before the first sync (a group
+# consumer started before its topic exists is never assigned its partitions;
+# workforce-scheduling's ADR 0009 pre-creates it with its infrastructure).
+scheduledShift:
+  # SCHEDULED_SHIFT_CONSUMER_GROUP: a STABLE Kafka consumer group id. A new
+  # group starts from the earliest retained message and rebuilds the copy.
+  consumerGroup: "warehouse-planning-scheduled-shifts"
+
 # The chart refuses to render unless database.url or database.existingSecret
 # is set (templates/_helpers.tpl: warehouse-planning.requireDatabase): the
 # service runs on real Postgres only (docs/adr/0016).

@@ -1,7 +1,8 @@
 // Command api is the warehouse-planning composition root: it wires env
 // config into adapters, adapters into use cases, and use cases into the HTTP
-// router, the six Kafka consumers (labor capacity, storage capacity, order
-// demand, dock-scheduling appointments, observed task completions, labor-performance's labour standards) and the outbox relay, all on real Postgres and real Kafka (ADR
+// router, the eight Kafka consumers (labor capacity, storage capacity, order
+// demand, dock-scheduling appointments, observed task completions, labor-performance's labour standards,
+// process-path-management's flows, workforce-scheduling's scheduled shifts) and the outbox relay, all on real Postgres and real Kafka (ADR
 // 0016): there is no in-memory mode, no log sink and no consumer that is off.
 //
 // Environment:
@@ -22,6 +23,7 @@
 //	OBSERVED_CAPACITY_CONSUMER_GROUP stable group id of the task-completion consumer (REQUIRED, ADR 0017)
 //	LABOR_STANDARD_CONSUMER_GROUP    stable group id of the labour-standard consumer on labor-performance's topic (REQUIRED, ADR 0022)
 //	PROCESS_FLOW_CONSUMER_GROUP      stable group id of the process flow consumer on process-path-management's topic (REQUIRED, ADR 0025)
+//	SCHEDULED_SHIFT_CONSUMER_GROUP   stable group id of the scheduled shift consumer on workforce-scheduling's topic (REQUIRED, ADR 0029)
 //	DEMAND_SITE_ID                   fallback site for orders and task completions without a site_id (REQUIRED; ADR 0021, ADR 0028)
 //	OTEL_EXPORTER_OTLP_ENDPOINT      OTLP/gRPC collector (default localhost:4317)
 //	SHUTDOWN_DRAIN_DELAY             wait after flipping /readyz before closing (default 5s)
@@ -47,6 +49,7 @@ import (
 	outboundkafka "github.com/claudioed/warehouse-planning/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/claudioed/warehouse-planning/internal/adapters/outbound/outbox"
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/postgres"
+	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/warehouse-planning/internal/application/ports"
 	"github.com/claudioed/warehouse-planning/internal/application/usecases"
 	"github.com/claudioed/warehouse-planning/internal/bootretry"
@@ -270,6 +273,15 @@ type adapters struct {
 	// flows (ADR 0025), written by the process flow consumer and read by the
 	// path capacity and the path reads (flows first).
 	processFlows ports.ProcessFlowRepository
+
+	// scheduledShifts is the local copy of workforce-scheduling's scheduled
+	// shifts (ADR 0029), written by the scheduled shift consumer and read by
+	// the labour plan commit (the shift window) and the labor consumer.
+	// shiftMetrics counts the consumer's messages and the window
+	// disagreements of a labour plan commit; nil when the counters could not
+	// be registered.
+	scheduledShifts ports.ScheduledShiftRepository
+	shiftMetrics    *telemetry.ScheduledShiftMetrics
 	// pathLister and planLister are the list-read sides of processPaths and
 	// capacityPlans (the same repositories), behind GET /process-paths and
 	// GET /capacity-plans.
@@ -338,6 +350,8 @@ func buildAdapters(ctx context.Context, databaseURL, migrationsPath string, logg
 		observedCapacity:    postgres.NewObservedCapacityRepo(pool),
 		laborStandards:      postgres.NewLaborStandardRepo(pool),
 		processFlows:        postgres.NewProcessFlowRepo(pool),
+		scheduledShifts:     postgres.NewScheduledShiftRepo(pool),
+		shiftMetrics:        newScheduledShiftMetrics(logger),
 		planLister:          planRepo,
 		workloadForecasts:   postgres.NewWorkloadForecastRepo(pool),
 		labourPlans:         postgres.NewLabourPlanRepo(pool),
