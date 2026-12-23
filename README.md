@@ -184,6 +184,8 @@ DROPS the retired `process_paths` table):
 | `0014` | `workload_forecasts` | `(site_id, path_id)` | `buckets` (`[{cpt, quantity}]`, at least one), `received_at`, `version` |
 | `0014` | `labour_plans` | `(site_id, shift_id, path_id)` | `planned_heads`, `rate_units_per_hour`, `hours`, `installed_stations`, optional `shift_start`, `heads_source`, `version`; `CHECK (planned_heads <= installed_stations)` |
 | `0015` | `labour_plan_commitments` | `(site_id, shift_id, path_id)` | `committed_heads`, `observed_at`, `last_drift_heads` (NULL until a drift was computed) |
+| `0020` | `scheduled_shifts` | `scheduled_shift_id` | the local copy of workforce-scheduling's shifts (ADR 0029): `site`, `shift_date`, `shift_code`, `starts_at`/`ends_at` (NULL on a cancel), `cancelled`, `reason_code`, `version` (a row is replaced only by a HIGHER version), `as_of` |
+| `0021` | `labour_plans` (altered) | `(site_id, shift_id, path_id)` | optional `scheduled_shift_id` next to `shift_id` and the `window_source` (`caller` or `scheduled-shift`), both NULL or both set (ADR 0029) |
 
 ---
 

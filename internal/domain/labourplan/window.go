@@ -43,9 +43,9 @@ var (
 // ShiftEnd (start + hours, truncated to the nanosecond), so the hours it
 // returns are the double that reaches the window's END EXACTLY: the plain
 // quotient elapsed/hour when that does, else its neighbour one unit in the last
-// place up or down (8h10m is not a double: 8.166666666666666 would stop one
+// place up (8h10m is not a double: 8.166666666666666 would stop one
 // nanosecond short, so the answer is 8.166666666666668). Nothing is rounded to a
-// coarser grain and nothing is truncated: when no one of the three doubles
+// coarser grain and nothing is truncated: when neither of the two doubles
 // reaches the end (a window so long that a double has fewer digits than its
 // nanoseconds) it returns ErrWindowUnrepresentable and the plan is refused.
 func WindowHours(start, end time.Time) (float64, error) {
@@ -54,7 +54,7 @@ func WindowHours(start, end time.Time) (float64, error) {
 		return 0, ErrInvalidHours
 	}
 	quotient := float64(d) / float64(time.Hour)
-	for _, hours := range []float64{quotient, math.Nextafter(quotient, math.Inf(1)), math.Nextafter(quotient, math.Inf(-1))} {
+	for _, hours := range []float64{quotient, math.Nextafter(quotient, math.Inf(1))} {
 		if SameHours(start, end, hours) {
 			return hours, nil
 		}

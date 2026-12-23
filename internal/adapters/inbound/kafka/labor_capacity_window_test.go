@@ -160,6 +160,19 @@ func TestLaborConsumerWindow_ALineWithoutAShiftIDKeepsTheEventTimeWindow(t *test
 	}
 }
 
+// A line without a shift_id has no plan to look up: the copy is not even read
+// (a store that fails every read must not fail the message).
+func TestLaborConsumerWindow_ALineWithoutAShiftIDReadsNothing(t *testing.T) {
+	h := newWindowHarness()
+	h.consumer.Windows = &usecases.ScheduledShiftWindow{Plans: failingPlans{h.plans, errors.New("must not be read")}, Shifts: h.shifts}
+	if err := h.deliver(t, "evt-1", 10, func(d map[string]any) { d["shift_id"] = "" }); err != nil {
+		t.Fatalf("a line with no shift id read the store: %v", err)
+	}
+	if !h.laborRegistered(t) {
+		t.Fatal("the event-time LABOR constraint is missing")
+	}
+}
+
 func TestLaborConsumerWindow_NoWindowReaderWiredIsTheEventTimeWindow(t *testing.T) {
 	h := newWindowHarness()
 	h.consumer.Windows = nil

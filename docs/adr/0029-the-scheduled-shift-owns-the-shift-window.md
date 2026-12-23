@@ -123,7 +123,7 @@ derivation included), which truncates to the nanosecond. The window is therefore
 that for 918 of the 960 whole-minute windows up to the producer's 16 hour ceiling; for the other 42 (8h10m
 among them) the quotient stops one nanosecond short and the next double above it reaches the end, so that is
 the value stored (`8.166666666666668`, not `8.166666666666666`). Nothing is rounded to a coarser grain and
-nothing is truncated: when none of the quotient and its two neighbours reaches the end (a window so long that
+nothing is truncated: when neither the quotient nor the next double above it reaches the end (a window so long that
 a double has fewer digits than its nanoseconds, a thousand days and a microsecond, say) the commit is refused
 with **422 `scheduled-shift-window-unrepresentable`** and the caller can send `shift_start` and `hours` itself.
 Every window the producer can publish (whole minutes, at most 16 hours) is representable; a test walks all 960.

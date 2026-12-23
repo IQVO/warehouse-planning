@@ -179,3 +179,23 @@ func TestReviseTreatsTheScheduledShiftAsContent(t *testing.T) {
 		}
 	}
 }
+
+// A window that is not a whole number of minutes is held to its own second,
+// never rounded to the minute: 8h0m30s is 8.008333... hours that reach the end,
+// and 8h0m is a different window.
+func TestWindowHoursHoldsAWindowToItsOwnSecond(t *testing.T) {
+	start := time.Date(2026, 12, 21, 22, 0, 0, 0, time.UTC)
+	for _, d := range []time.Duration{8*time.Hour + 30*time.Second, 8*time.Hour + 29*time.Second, 7*time.Hour + 59*time.Minute + 31*time.Second, 90 * time.Second} {
+		end := start.Add(d)
+		hours, err := WindowHours(start, end)
+		if err != nil {
+			t.Fatalf("%v: %v", d, err)
+		}
+		if got := ShiftEnd(start, hours); !got.Equal(end) {
+			t.Errorf("%v: ShiftEnd(start, %v) = %v, want %v", d, hours, got, end)
+		}
+		if ShiftEnd(start, hours).Equal(start.Add(d.Round(time.Minute))) {
+			t.Errorf("%v: the window was rounded to the minute", d)
+		}
+	}
+}
