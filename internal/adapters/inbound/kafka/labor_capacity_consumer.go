@@ -89,6 +89,15 @@ type LaborCapacityConsumer struct {
 	// registration, which it never changes). Nil records no commitment.
 	Commitments *usecases.RecordShiftCommitment
 
+	// Windows is the scheduled shift's window of the labour plan a line is
+	// for (docs/adr/0029 decision 6): when the plan of (site, shift_id, path)
+	// names a scheduled shift the copy holds, the LABOR constraint's window is
+	// that shift's [starts_at, ends_at) instead of [event time, event time +
+	// planned_hours) (docs/adr/0001 addendum). Nil, a line without a shift_id
+	// and a plan without a (known, uncancelled) shift keep the event-time
+	// window exactly as it was.
+	Windows *usecases.ScheduledShiftWindow
+
 	// DLQ is this consumer's dead-letter writer (topic LaborTopic +
 	// DLQSuffix), built by NewLaborCapacityConsumer. A transient failure
 	// is retried domainMaxHandlerAttempts times before the message is
@@ -206,11 +215,35 @@ func (c *LaborCapacityConsumer) HandleMessage(ctx context.Context, value []byte)
 			return nil
 		}
 
+		cmd, source, err := c.withShiftWindow(ctx, cmd, site, data)
+		if err != nil {
+			return fmt.Errorf("read the scheduled shift window: %w", err)
+		}
+		c.Logger.DebugContext(ctx, "labor constraint window", "event_id", sanitizeLog(e.ID()), "window_source", string(source))
 		if err := c.registerLabor(ctx, cmd, e.ID()); err != nil {
 			return err
 		}
 		return c.recordCommitment(ctx, data, site, e.Time(), e.ID())
 	})
+}
+
+// withShiftWindow prefers the scheduled shift's window to the event-time one
+// when the labour plan of the line's (site, shift_id, path) names a scheduled
+// shift the copy holds (docs/adr/0029 decision 6). It reports the source it
+// used: labourplan.WindowFromScheduledShift, or WindowFromEventTime when
+// nothing replaced the event-time window. A failed read is returned (a
+// transient failure: the message is retried), never swallowed.
+func (c *LaborCapacityConsumer) withShiftWindow(ctx context.Context, cmd usecases.RegisterProcessCapacityConstraintCommand, site string, data shiftPlanCommittedData) (usecases.RegisterProcessCapacityConstraintCommand, labourplan.WindowSource, error) {
+	shift := strings.TrimSpace(data.ShiftID)
+	if c.Windows == nil || shift == "" {
+		return cmd, labourplan.WindowFromEventTime, nil
+	}
+	start, end, found, err := c.Windows.For(ctx, site, shift, data.PathID)
+	if err != nil || !found {
+		return cmd, labourplan.WindowFromEventTime, err
+	}
+	cmd.WindowStart, cmd.WindowEnd = start, end
+	return cmd, labourplan.WindowFromScheduledShift, nil
 }
 
 // registerLabor upserts the LABOR constraint of the line. A domain-validation

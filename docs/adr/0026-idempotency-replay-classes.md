@@ -99,6 +99,9 @@ Held equal to `allProblemTypes()` by
 | `throughput-not-finite` | 422 | FINAL |
 | `missing-planned-heads` | 422 | RETRYABLE |
 | `labour-plan-not-found` | 404 | RETRYABLE |
+| `scheduled-shift-unknown` | 422 | RETRYABLE |
+| `scheduled-shift-cancelled` | 409 | FINAL |
+| `scheduled-shift-window-unrepresentable` | 422 | RETRYABLE |
 | `version-conflict` | 409 | RETRYABLE |
 | `unknown-demand-source` | 422 | FINAL |
 | `missing-units-per-order` | 422 | FINAL |
@@ -162,10 +165,21 @@ Held equal to `allProblemTypes()` by
 - `rate-not-finite` (422): a factor below about 1e-300 (or a huge registered
   quantity) overflows the normalised rate; WHICH side is at fault depends on
   the registered constraints and station standards, state other requests own.
+- `scheduled-shift-unknown` (422): the local copy of workforce-scheduling's
+  shifts is event-fed (ADR 0029), so a shift the copy has not heard of yet
+  becomes known when its event lands; the refusal is the read-your-own-writes
+  gap between two contexts, not a property of the request. Retrying it is the
+  answer.
+- `scheduled-shift-window-unrepresentable` (422): the window is the shift's
+  CURRENT one, which a reschedule changes (ADR 0029).
 - `process-capacity-not-found` (404, the GET read): capacity is registrable
   later.
 - 5xx entries (`internal-error`, `report-store-error`,
   `dependency-unavailable`): never stored by definition, classed RETRYABLE.
+
+`scheduled-shift-cancelled` (409) is FINAL on purpose: a cancel is terminal
+(workforce-scheduling ADR 0009: no higher-versioned schedule follows it), so
+the identical request is refused for ever -- state that only ever moves one way.
 
 ### No OUTCOME entry today
 

@@ -96,11 +96,13 @@ func (f *labourFixture) seedStations(t *testing.T, n int) {
 
 func heads(n int) *int { return &n }
 
+func hoursOf(h float64) *float64 { return &h }
+
 func planCmd(plannedHeads *int) CommitLabourPlanCommand {
 	start := shiftStart
 	return CommitLabourPlanCommand{
 		SiteID: "SIM1", ShiftID: "S1", PathID: "PICK", PlannedHeads: plannedHeads,
-		RateUnitsPerHour: 10, Hours: 8, InstalledStations: 12, ShiftStart: &start,
+		RateUnitsPerHour: 10, Hours: hoursOf(8), InstalledStations: 12, ShiftStart: &start,
 	}
 }
 
@@ -175,7 +177,7 @@ func TestCommitLabourPlan_HeadsThatCannotBeDerivedAreRefused(t *testing.T) {
 func TestCommitLabourPlan_InvalidHoursOrRateIsReportedBeforeTheForecast(t *testing.T) {
 	f := newLabourFixture()
 	cmd := planCmd(nil)
-	cmd.Hours = 0
+	cmd.Hours = hoursOf(0)
 	if _, err := f.commit.Handle(context.Background(), cmd); !errors.Is(err, labourplan.ErrInvalidHours) {
 		t.Fatalf("err = %v, want ErrInvalidHours", err)
 	}

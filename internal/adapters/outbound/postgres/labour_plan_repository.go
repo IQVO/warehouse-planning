@@ -27,7 +27,7 @@ func NewLabourPlanRepo(pool *pgxpool.Pool) *LabourPlanRepo {
 
 // labourPlanColumns is the column list scanLabourPlan expects, in order.
 const labourPlanColumns = `site_id, shift_id, path_id, planned_heads, rate_units_per_hour, hours,
-		installed_stations, shift_start, heads_source, version`
+		installed_stations, shift_start, heads_source, version, scheduled_shift_id, window_source`
 
 // Get implements ports.LabourPlanRepository.
 func (r *LabourPlanRepo) Get(ctx context.Context, siteID, shiftID, pathID string) (*labourplan.Plan, bool, error) {
@@ -49,13 +49,15 @@ func (r *LabourPlanRepo) Save(ctx context.Context, p *labourplan.Plan) error {
 	s := p.Spec()
 	return saveVersioned(ctx, queryFor(ctx, r.pool), p.Version(), `
 		INSERT INTO labour_plans (`+labourPlanColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (site_id, shift_id, path_id) DO NOTHING`, `
 		UPDATE labour_plans SET planned_heads = $4, rate_units_per_hour = $5, hours = $6,
-		       installed_stations = $7, shift_start = $8, heads_source = $9, version = $10
+		       installed_stations = $7, shift_start = $8, heads_source = $9, version = $10,
+		       scheduled_shift_id = $11, window_source = $12
 		WHERE site_id = $1 AND shift_id = $2 AND path_id = $3 AND version = $10 - 1`,
 		s.SiteID, s.ShiftID, s.PathID, s.PlannedHeads, s.RateUnitsPerHour, s.Hours,
-		s.InstalledStations, s.ShiftStart, string(s.HeadsSource), p.Version())
+		s.InstalledStations, s.ShiftStart, string(s.HeadsSource), p.Version(),
+		nullIfEmpty(s.ScheduledShiftID), nullIfEmpty(string(s.WindowSource)))
 }
 
 // List implements ports.LabourPlanRepository: one keyset page of (siteID,
@@ -98,18 +100,35 @@ func (r *LabourPlanRepo) List(ctx context.Context, siteID, shiftID, afterPathID 
 // error. pgx.ErrNoRows is returned unwrapped.
 func scanLabourPlan(row pgx.Row) (*labourplan.Plan, error) {
 	var (
-		s       labourplan.Spec
-		source  string
-		version int64
+		s              labourplan.Spec
+		source         string
+		version        int64
+		scheduledShift *string
+		windowSource   *string
 	)
 	if err := row.Scan(&s.SiteID, &s.ShiftID, &s.PathID, &s.PlannedHeads, &s.RateUnitsPerHour, &s.Hours,
-		&s.InstalledStations, &s.ShiftStart, &source, &version); err != nil {
+		&s.InstalledStations, &s.ShiftStart, &source, &version, &scheduledShift, &windowSource); err != nil {
 		return nil, err
 	}
 	s.HeadsSource = labourplan.HeadsSource(source)
+	if scheduledShift != nil {
+		s.ScheduledShiftID = *scheduledShift
+	}
+	if windowSource != nil {
+		s.WindowSource = labourplan.WindowSource(*windowSource)
+	}
 	p, err := labourplan.Rehydrate(s, version)
 	if err != nil {
 		return nil, fmt.Errorf("labour_plans row (%s, %s, %s): %w", s.SiteID, s.ShiftID, s.PathID, err)
 	}
 	return p, nil
+}
+
+// nullIfEmpty stores "" as NULL: an optional text column holds no empty string
+// (its CHECK refuses one), "not given" is NULL.
+func nullIfEmpty(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
 }

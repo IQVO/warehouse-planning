@@ -171,7 +171,11 @@ func consumerSpecs(ad adapters, rt runtimeEnv, register *usecases.RegisterProces
 				Commitments: ad.committedHeads, Plans: ad.labourPlans,
 				Outbox: ad.outbox, Encoder: encoder, UnitOfWork: ad.uow,
 			}
-			return inboundkafka.NewLaborCapacityConsumer(brokers, group, register, commitments, ad.processedEvents, ad.uow, logger)
+			consumer := inboundkafka.NewLaborCapacityConsumer(brokers, group, register, commitments, ad.processedEvents, ad.uow, logger)
+			// ADR 0029 decision 6: a plan that names a scheduled shift gives the
+			// LABOR constraint the shift's window instead of the event time's.
+			consumer.Windows = &usecases.ScheduledShiftWindow{Plans: ad.labourPlans, Shifts: ad.scheduledShifts}
+			return consumer
 		}},
 		{"storage-capacity", inboundkafka.FacilityTopic, envStorageGroup, func(brokers []string, group string) runner {
 			return inboundkafka.NewStorageCapacityConsumer(brokers, group, ad.storageTally, ad.processedEvents, ad.uow, logger)

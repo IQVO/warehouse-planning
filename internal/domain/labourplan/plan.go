@@ -93,6 +93,13 @@ type Spec struct {
 	// ShiftStart is optional; deriving heads from the forecast needs it.
 	ShiftStart  *time.Time
 	HeadsSource HeadsSource
+
+	// ScheduledShiftID optionally names the workforce-scheduling shift the plan
+	// is for, NEXT TO the legacy ShiftID, which keeps its meaning (docs/adr/0029).
+	// WindowSource says where the window came from and is set exactly when
+	// ScheduledShiftID is.
+	ScheduledShiftID string
+	WindowSource     WindowSource
 }
 
 // Plan is the LabourPlan aggregate. Build it with New (a first commit) or
@@ -204,6 +211,7 @@ func (p *Plan) committed(at time.Time) Committed {
 		InstalledStations: s.InstalledStations,
 		ShiftStart:        s.ShiftStart,
 		HeadsSource:       s.HeadsSource,
+		ScheduledShiftID:  s.ScheduledShiftID,
 		Version:           p.version,
 		At:                at,
 	}
@@ -230,6 +238,15 @@ func (s Spec) validate() error {
 	}
 	if s.HeadsSource != HeadsFromRequest && s.HeadsSource != HeadsFromForecast {
 		return ErrUnknownHeadsSource
+	}
+	return s.validateWindowSource()
+}
+
+// validateWindowSource: a window source is set exactly when a scheduled shift
+// is named, and then it is caller or scheduled-shift.
+func (s Spec) validateWindowSource() error {
+	if s.ScheduledShiftID == "" && s.WindowSource != "" || s.ScheduledShiftID != "" && !s.WindowSource.valid() {
+		return ErrUnknownWindowSource
 	}
 	return nil
 }

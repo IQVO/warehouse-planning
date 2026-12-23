@@ -46,7 +46,12 @@ type labourPlanCommittedData struct {
 	// ShiftStart is omitted entirely (never null) when the plan has none.
 	ShiftStart  *time.Time `json:"shift_start,omitempty"`
 	HeadsSource string     `json:"heads_source"`
-	Version     int64      `json:"version"`
+	// ScheduledShiftID is workforce-scheduling's shift the plan names, ADDITIVE
+	// to the v1 type (docs/adr/0029): omitted entirely (never null, never "")
+	// when the plan names none, so every event of a plan that does not is
+	// byte-identical to what it was.
+	ScheduledShiftID string `json:"scheduled_shift_id,omitempty"`
+	Version          int64  `json:"version"`
 }
 
 // labourPlanDriftDetectedData: drift_heads = committed_heads - planned_heads.
@@ -169,6 +174,7 @@ func labourPlanCommittedPayload(e labourplan.Committed) any {
 		SiteID: e.SiteID, ShiftID: e.ShiftID, PathID: e.PathID,
 		PlannedHeads: e.PlannedHeads, RateUnitsPerHour: e.RateUnitsPerHour, Hours: e.Hours,
 		InstalledStations: e.InstalledStations, HeadsSource: string(e.HeadsSource), Version: e.Version,
+		ScheduledShiftID: e.ScheduledShiftID,
 	}
 	if e.ShiftStart != nil {
 		start := e.ShiftStart.UTC()
