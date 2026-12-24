@@ -11,6 +11,7 @@
 #   export OBSERVED_CAPACITY_CONSUMER_GROUP=wp-local-$USER-observed-capacity
 #   export LABOR_STANDARD_CONSUMER_GROUP=wp-local-$USER-labor-standards
 #   export PROCESS_FLOW_CONSUMER_GROUP=wp-local-$USER-process-flows
+#   export SCHEDULED_SHIFT_CONSUMER_GROUP=wp-local-$USER-scheduled-shifts
 #   export DEMAND_SITE_ID=SIM1
 #   go run ./cmd/api
 #

@@ -25,8 +25,11 @@ type Committed struct {
 	InstalledStations int
 	ShiftStart        *time.Time
 	HeadsSource       HeadsSource
-	Version           int64
-	At                time.Time
+	// ScheduledShiftID is the workforce-scheduling shift the plan names;
+	// empty when it names none (docs/adr/0029).
+	ScheduledShiftID string
+	Version          int64
+	At               time.Time
 }
 
 // EventName returns EventLabourPlanCommitted.

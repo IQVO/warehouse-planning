@@ -157,7 +157,7 @@ func NewRouter(s *Server) http.Handler {
 		AllowedOrigins:   corsAllowedOrigins(),
 		AllowedMethods:   []string{http.MethodGet, http.MethodPost, http.MethodPut},
 		AllowedHeaders:   []string{"Accept", "Content-Type", IdempotencyKeyHeader},
-		ExposedHeaders:   []string{IdempotencyReplayedHeader, "Location"},
+		ExposedHeaders:   []string{IdempotencyReplayedHeader, "Location", windowSourceHeader},
 		AllowCredentials: false,
 	}))
 	// A NUL (U+0000) in the path, the query or a body is a uniform client

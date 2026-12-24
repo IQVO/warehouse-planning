@@ -115,6 +115,7 @@ func statusFor(err error) int {
 	case isRequirementValidation(err), isPlanScenarioValidation(err):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, processcapacity.ErrUnitMismatch),
+		errors.Is(err, usecases.ErrScheduledShiftCancelled),
 		errors.Is(err, capacityplan.ErrAlreadyPublished),
 		errors.Is(err, capacityplan.ErrSuperseded),
 		errors.Is(err, ports.ErrVersionConflict):
@@ -210,6 +211,18 @@ func problemCatalog() []struct {
 		{usecases.ErrMissingPlannedHeads, problemInfo{"missing-planned-heads", "planned_heads is required when it cannot be derived from the workload forecast", replayRetryable}},
 		// RETRYABLE: the labour plan is a natural-key fact (site, shift, path).
 		{usecases.ErrLabourPlanNotFound, problemInfo{"labour-plan-not-found", "No labour plan exists for this site, shift and path", replayRetryable}},
+		// RETRYABLE: the local copy of workforce-scheduling's shifts is fed by
+		// events and can simply be BEHIND the caller (read-your-own-writes across
+		// two contexts): the shift becomes known when its event lands (docs/adr/0029).
+		{usecases.ErrScheduledShiftUnknown, problemInfo{"scheduled-shift-unknown", "The scheduled shift is not known to this context yet; retry once its event has arrived", replayRetryable}},
+		// FINAL: a shift never changes its site, so the refusal cannot become a
+		// success by retrying; send the id of a shift of the plan's site.
+		{usecases.ErrScheduledShiftSiteMismatch, problemInfo{"scheduled-shift-site-mismatch", "The scheduled shift belongs to another site than the labour plan", replayFinal}},
+		// FINAL: a cancel is terminal (workforce-scheduling ADR 0009: no
+		// higher-versioned schedule follows it), state that only moves one way.
+		{usecases.ErrScheduledShiftCancelled, problemInfo{"scheduled-shift-cancelled", "The scheduled shift was cancelled", replayFinal}},
+		// RETRYABLE: the window is the shift's current one and a reschedule changes it.
+		{labourplan.ErrWindowUnrepresentable, problemInfo{"scheduled-shift-window-unrepresentable", "The scheduled shift's window is not a number of hours a labour plan can hold exactly; send shift_start and hours", replayRetryable}},
 		// RETRYABLE: the optimistic-lock loss -- the canonical retryable.
 		{ports.ErrVersionConflict, problemInfo{"version-conflict", "The stored version moved twice during this request; retry it", replayRetryable}},
 
@@ -334,6 +347,7 @@ func isRequirementValidation(err error) bool {
 		labourplan.ErrRequiredField, labourplan.ErrInvalidCount, labourplan.ErrHeadsExceedStations,
 		labourplan.ErrInvalidRate, labourplan.ErrInvalidHours, labourplan.ErrThroughputNotFinite,
 		usecases.ErrMissingPlannedHeads,
+		usecases.ErrScheduledShiftUnknown, usecases.ErrScheduledShiftSiteMismatch, labourplan.ErrWindowUnrepresentable,
 	} {
 		if errors.Is(err, target) {
 			return true

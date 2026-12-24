@@ -167,6 +167,7 @@ facts (one pinned consumer group each; DLQ at `<topic>.dlq`):
 | `warehouse.fulfillment.events` | `TaskCompleted` | `OBSERVED_CAPACITY_CONSUMER_GROUP` | observed-capacity buckets |
 | `warehouse.labor-performance.events` | `LaborStandardDefined`, `LaborStandardRevised` (ADR 0022) | `LABOR_STANDARD_CONSUMER_GROUP` (chart default `warehouse-planning-labor-standards`) | the `labor_standards` copy |
 | `warehouse.process-path-management.events` | `ProcessFlowDefined`, `ProcessFlowRevised`, `ProcessFlowRetired` (ADR 0025) | `PROCESS_FLOW_CONSUMER_GROUP` (chart default `warehouse-planning-process-flows`) | the `process_flows` copy; a message applies only when its `version` is greater than the stored one |
+| `warehouse.workforce-scheduling.events` | `ShiftScheduled`, `ShiftCancelled` (ADR 0029) | `SCHEDULED_SHIFT_CONSUMER_GROUP` (chart default `warehouse-planning-scheduled-shifts`) | the `scheduled_shifts` copy; a message applies only when its `version` is higher than the stored one, a cancel that arrives first is a tombstone; a labour plan that names a `scheduled_shift_id` fills an omitted `shift_start` and `hours` from it |
 
 The projector consumes `warehouse.warehouse-planning.analytics` under
 `ANALYTICS_CONSUMER_GROUP`.
@@ -183,6 +184,8 @@ DROPS the retired `process_paths` table):
 | `0014` | `workload_forecasts` | `(site_id, path_id)` | `buckets` (`[{cpt, quantity}]`, at least one), `received_at`, `version` |
 | `0014` | `labour_plans` | `(site_id, shift_id, path_id)` | `planned_heads`, `rate_units_per_hour`, `hours`, `installed_stations`, optional `shift_start`, `heads_source`, `version`; `CHECK (planned_heads <= installed_stations)` |
 | `0015` | `labour_plan_commitments` | `(site_id, shift_id, path_id)` | `committed_heads`, `observed_at`, `last_drift_heads` (NULL until a drift was computed) |
+| `0020` | `scheduled_shifts` | `scheduled_shift_id` | the local copy of workforce-scheduling's shifts (ADR 0029): `site`, `shift_date`, `shift_code`, `starts_at`/`ends_at` (NULL on a cancel), `cancelled`, `reason_code`, `version` (a row is replaced only by a HIGHER version), `as_of` |
+| `0021` | `labour_plans` (altered) | `(site_id, shift_id, path_id)` | optional `scheduled_shift_id` next to `shift_id` and the `window_source` (`caller` or `scheduled-shift`), both NULL or both set (ADR 0029) |
 
 ---
 
@@ -194,7 +197,7 @@ missing variable, unless `DATABASE_URL`, `KAFKA_BROKERS`,
 `LABOR_CAPACITY_CONSUMER_GROUP`, `STORAGE_CAPACITY_CONSUMER_GROUP`,
 `DEMAND_CONSUMER_GROUP`, `DOCK_APPOINTMENT_CONSUMER_GROUP`,
 `OBSERVED_CAPACITY_CONSUMER_GROUP`, `LABOR_STANDARD_CONSUMER_GROUP`,
-`PROCESS_FLOW_CONSUMER_GROUP` and `DEMAND_SITE_ID` are set
+`PROCESS_FLOW_CONSUMER_GROUP`, `SCHEDULED_SHIFT_CONSUMER_GROUP` and `DEMAND_SITE_ID` are set
 (`EVENT_PUBLISHER=log` is refused, and so is the retired
 `INBOUND_DEMAND_CONSUMER_GROUP` of the old inbound-receiving appointment source, ADR 0020).
 
@@ -203,7 +206,7 @@ docker compose up -d --wait   # Postgres :55432 (planning/planning/planning) + K
                               # (KAFKA_HOST_PORT=19092 picks a free broker port)
 export DATABASE_URL='postgres://planning:planning@localhost:55432/planning?sslmode=disable'
 export KAFKA_BROKERS=localhost:9092 DEMAND_SITE_ID=SIM1
-export LABOR_CAPACITY_CONSUMER_GROUP=wp-local-labor STORAGE_CAPACITY_CONSUMER_GROUP=wp-local-storage DEMAND_CONSUMER_GROUP=wp-local-demand DOCK_APPOINTMENT_CONSUMER_GROUP=wp-local-dock-appointments OBSERVED_CAPACITY_CONSUMER_GROUP=wp-local-observed-capacity LABOR_STANDARD_CONSUMER_GROUP=wp-local-labor-standards PROCESS_FLOW_CONSUMER_GROUP=wp-local-process-flows
+export LABOR_CAPACITY_CONSUMER_GROUP=wp-local-labor STORAGE_CAPACITY_CONSUMER_GROUP=wp-local-storage DEMAND_CONSUMER_GROUP=wp-local-demand DOCK_APPOINTMENT_CONSUMER_GROUP=wp-local-dock-appointments OBSERVED_CAPACITY_CONSUMER_GROUP=wp-local-observed-capacity LABOR_STANDARD_CONSUMER_GROUP=wp-local-labor-standards PROCESS_FLOW_CONSUMER_GROUP=wp-local-process-flows SCHEDULED_SHIFT_CONSUMER_GROUP=wp-local-scheduled-shifts
 go run ./cmd/api              # migrations run automatically at startup; listens on :8080
 ```
 
@@ -225,6 +228,7 @@ go run ./cmd/api              # migrations run automatically at startup; listens
 | `OBSERVED_CAPACITY_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.fulfillment.events` (ADR 0017) |
 | `LABOR_STANDARD_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.labor-performance.events` (ADR 0022; chart default `warehouse-planning-labor-standards`) |
 | `PROCESS_FLOW_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.process-path-management.events` (ADR 0025; chart default `warehouse-planning-process-flows`) |
+| `SCHEDULED_SHIFT_CONSUMER_GROUP` | **required** | pinned group id on `warehouse.workforce-scheduling.events` (ADR 0029; chart default `warehouse-planning-scheduled-shifts`) |
 | `DEMAND_SITE_ID` | **required** | the fallback site for consumed orders whose event carries no `site_id` (ADR 0021), and for task completions whose event carries no `site_id` (ADR 0028); dock appointments carry their own `site_id` |
 | `EVENT_PUBLISHER` | *(unset = `kafka`)* | only `kafka` is accepted; `log` is refused at boot (ADR 0016) |
 | `HTTP_ADDR` | `:8080` | REST listen address |

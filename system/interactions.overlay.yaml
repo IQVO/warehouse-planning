@@ -435,3 +435,18 @@ subscriptions:
       process: capacity-composition
       useCases: [RecordProcessFlow]
       purpose: Resolve a path id to its ACTIVE process flow, the only source of process paths (ADR 0025).
+  - id: consume-workforce-scheduling-shift-events
+    operation:
+      asset: workforce-scheduling/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/workforce-scheduling.asyncapi.yaml
+      id: publishWorkforceSchedulingEvents
+      consumerOperation: consumeShiftEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.workforce-scheduling.events
+        types:
+          - com.warehouse.wms.workforce-scheduling.shift.ShiftScheduled
+          - com.warehouse.wms.workforce-scheduling.shift.ShiftCancelled
+    business:
+      capability: planning.labour-requirement
+      process: labour-requirement-planning
+      useCases: [RecordScheduledShift]
+      purpose: Keep the local copy of the dated shift calendar a labour plan fills its shift window from (ADR 0029).

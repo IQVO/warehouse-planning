@@ -1182,6 +1182,17 @@ paths:
         one (no event). A change raises LabourPlanCommitted (integration and analytics topics,
         asyncapi.yaml) in the same transaction. The PUT is naturally idempotent and takes no
         Idempotency-Key.
+
+
+        The scheduled shift as the owner of the window (docs/adr/0029): the optional
+        scheduled_shift_id names a workforce-scheduling shift, NEXT TO shift_id (which keeps its
+        meaning). With it, an omitted shift_start is the shift's start and an omitted hours is
+        the shift's real length (the hours that reach its end exactly; a shift across a daylight
+        saving change is 7 or 9 hours, not 8), read from this context's local copy of the
+        shift. A shift_start or hours the caller sends ALWAYS wins, even when it disagrees with
+        the shift: window_source is then "caller", the response header Window-Source says
+        "caller" and the disagreement is counted. Without scheduled_shift_id nothing changes.
+        The answer carries scheduled_shift_id and window_source (caller | scheduled-shift).
       parameters:
         - $ref: "#/components/parameters/SiteIDPath"
         - $ref: "#/components/parameters/ShiftIDPath"
@@ -1195,12 +1206,18 @@ paths:
       responses:
         "200":
           description: The plan was revised (version + 1), or equals the stored one (nothing changed).
+          headers:
+            Window-Source:
+              $ref: "#/components/headers/WindowSource"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/LabourPlanResponse"
         "201":
           description: A first commit; the plan is stored at version 1.
+          headers:
+            Window-Source:
+              $ref: "#/components/headers/WindowSource"
           content:
             application/json:
               schema:
@@ -1212,7 +1229,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
         "409":
-          description: The stored version moved twice while the plan was committed (version-conflict); retry it.
+          description: >
+            The stored version moved twice while the plan was committed (version-conflict); retry it. Or
+            the scheduled_shift_id names a shift that was cancelled (scheduled-shift-cancelled), which
+            stays refused for as long as the shift stays cancelled: a cancel is terminal.
           content:
             application/problem+json:
               schema:
@@ -1223,7 +1243,12 @@ paths:
             be derived (missing-planned-heads), a head or station count below 0 or above 2147483647
             (invalid-count), installed_stations omitted (missing-installed-stations), a rate or hours
             not above zero (non-positive-rate, non-positive-hours), or rate x heads x hours not finite
-            (throughput-not-finite).
+            (throughput-not-finite). With a scheduled_shift_id: the shift is not known to this context
+            yet (scheduled-shift-unknown: its event may still be on its way, so retry the same request),
+            or its window is not a number of hours the plan can hold exactly
+            (scheduled-shift-window-unrepresentable: send shift_start and hours yourself), or the shift
+            belongs to another site than the plan's site_id (scheduled-shift-site-mismatch, final: only
+            a shift of the plan's site can succeed; the legacy shift_id is NOT compared with the shift's code).
           content:
             application/problem+json:
               schema:
@@ -1523,6 +1548,14 @@ components:
       schema:
         type: string
         enum: ["true"]
+    WindowSource:
+      description: >
+        On the PUT of a labour plan that names a scheduled_shift_id: where the plan's window came from,
+        caller (the caller sent shift_start or hours and wins, even over a shift that says otherwise) or
+        scheduled-shift (both were filled from the shift). Absent when the plan names no scheduled shift.
+      schema:
+        type: string
+        enum: [caller, scheduled-shift]
   responses:
     BadRequest:
       description: Malformed request, or the Idempotency-Key header is missing (idempotency-key-required) or malformed (idempotency-key-invalid).
@@ -2680,7 +2713,7 @@ components:
           example: 1
     CommitLabourPlanRequest:
       type: object
-      required: [rate_units_per_hour, hours, installed_stations]
+      required: [rate_units_per_hour, installed_stations]
       properties:
         planned_heads:
           type: integer
@@ -2703,7 +2736,10 @@ components:
           format: double
           exclusiveMinimum: true
           minimum: 0
-          description: Length of the shift in hours; the shift window is [shift_start, shift_start + hours).
+          description: >
+            Length of the shift in hours; the shift window is [shift_start, shift_start + hours).
+            Required unless scheduled_shift_id names a shift, which then fills it when omitted
+            (422 non-positive-hours otherwise); a value sent always wins.
           example: 8
         installed_stations:
           type: integer
@@ -2714,8 +2750,17 @@ components:
         shift_start:
           type: string
           format: date-time
-          description: Optional start of the shift (RFC 3339). Needed to derive omitted heads.
+          description: >
+            Optional start of the shift (RFC 3339). Needed to derive omitted heads. With
+            scheduled_shift_id, omitted means the shift's start; a value sent always wins.
           example: "2026-11-19T06:00:00Z"
+        scheduled_shift_id:
+          type: string
+          description: >
+            Optional id of the workforce-scheduling shift this plan is for, next to the legacy shift_id
+            (docs/adr/0029). Omitted: the plan is exactly what it always was. An empty string is
+            treated as omitted. The shift must belong to the plan's site_id.
+          example: 0194f3c2-7b1a-7c3e-8a5d-1234567890ab
     LabourPlanResponse:
       type: object
       required: [site_id, shift_id, path_id, planned_heads, rate_units_per_hour, hours, installed_stations, heads_source, version, warnings]
@@ -2756,6 +2801,18 @@ components:
           enum: [request, forecast]
           description: request when planned_heads was sent; forecast when it was derived from the workload forecast.
           example: forecast
+        scheduled_shift_id:
+          type: string
+          description: The workforce-scheduling shift the plan names (docs/adr/0029). Absent when it names none.
+          example: 0194f3c2-7b1a-7c3e-8a5d-1234567890ab
+        window_source:
+          type: string
+          description: >
+            Where shift_start and hours came from, present exactly when scheduled_shift_id is: caller
+            when the caller sent either (the caller wins), scheduled-shift when both were filled from
+            the shift. The window is a snapshot taken at the commit; commit again to follow a
+            reschedule.
+          example: scheduled-shift
         version:
           type: integer
           format: int64

@@ -41,9 +41,11 @@ func TestAsyncAPIExamplesAreTheGoldenWire(t *testing.T) {
 		{"WorkloadForecastReceived", 0, "WorkloadForecastReceived.events.json"},
 		{"LabourPlanCommitted", 0, "LabourPlanCommitted.events.json"},
 		{"LabourPlanCommitted", 1, "LabourPlanCommitted-without-shift-start.events.json"},
+		{"LabourPlanCommitted", 2, "LabourPlanCommitted-with-scheduled-shift.events.json"},
 		{"LabourPlanDriftDetected", 0, "LabourPlanDriftDetected.events.json"},
 		{"WorkloadForecastReceivedAnalytics", 0, "WorkloadForecastReceived.analytics.json"},
 		{"LabourPlanCommittedAnalytics", 0, "LabourPlanCommitted.analytics.json"},
+		{"LabourPlanCommittedAnalytics", 1, "LabourPlanCommitted-with-scheduled-shift.analytics.json"},
 		{"LabourPlanDriftDetectedAnalytics", 0, "LabourPlanDriftDetected.analytics.json"},
 		// docs/adr/0024 decision 3: order-management builds its consumer on it.
 		{"CapacityPlanSuperseded", 0, "CapacityPlanSuperseded.events.json"},

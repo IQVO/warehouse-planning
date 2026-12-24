@@ -47,6 +47,15 @@ func goldenLabourPlanCommittedWithoutShiftStart() labourplan.Committed {
 	}
 }
 
+// goldenLabourPlanCommittedWithScheduledShift is a plan that names a
+// workforce-scheduling shift, its window filled from it: scheduled_shift_id is
+// present, next to the legacy shift_id (docs/adr/0029).
+func goldenLabourPlanCommittedWithScheduledShift() labourplan.Committed {
+	e := goldenLabourPlanCommitted()
+	e.ScheduledShiftID = "0194f3c2-7b1a-7c3e-8a5d-1234567890ab"
+	return e
+}
+
 // goldenLabourPlanDrift: workforce committed 12 heads against a plan of 15.
 func goldenLabourPlanDrift() labourplan.DriftDetected {
 	return labourplan.CompareHeads(15, 12).Event("SIM1", "SHIFT-AM", "PICK", goldenAt)

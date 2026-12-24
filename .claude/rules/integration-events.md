@@ -236,6 +236,25 @@ REMOVED (one release of `410 process-path-moved` shipped in v2.0.4; POST now ans
 `register_process_path` MCP tool is gone: declare flows on process-path-management's
 `PUT /process-flows/{flowId}`.
 
+| type (scheduled shifts, ADR 0029) | topic | producer | fields used |
+| --- | --- | --- | --- |
+| `com.warehouse.wms.workforce-scheduling.shift.ShiftScheduled` | `warehouse.workforce-scheduling.events` | workforce-scheduling (its ADR 0005, 0009) | `scheduled_shift_id`, `site`, `shift_date`, `shift_code`, `starts_at`, `ends_at`, `version` -> one row in `scheduled_shifts` |
+| `...shift.ShiftCancelled` | same | same | `scheduled_shift_id`, `site`, `shift_date`, `shift_code`, `reason_code`, `version`: no window; a tombstone when no schedule was seen |
+
+`ScheduledShiftConsumer` (group `SCHEDULED_SHIFT_CONSUMER_GROUP`, required; processed-event consumer
+`scheduled-shift-consumer`) claims and applies in ONE unit of work, and only when `version` is HIGHER than the
+stored one (equal or lower is a no-op; a cancel that arrives first is a tombstone that refuses every lower or
+equal schedule). It dead-letters a deterministic failure (not CloudEvents, no id/site/code/time, a bad date,
+version or instant, a window that does not end after it starts) to `warehouse.workforce-scheduling.events.dlq`,
+counts `warehouse_planning.scheduled_shifts.messages`
+(`applied|duplicate|stale|tombstoned|poison`), and ignores every other type on the topic (the associate
+`Qualification*` events). The type tier is `wms` (workforce-scheduling), not `wes`. The producer's AsyncAPI is
+AsyncAPI 3.0 and pinned verbatim (`testdata/workforce-scheduling.asyncapi.yaml`); its channel is read by
+`address`. A labour plan that names a `scheduled_shift_id` fills an omitted `shift_start`/`hours` from the copy
+(`CommitLabourPlan`, ADR 0029) and the labor consumer prefers the shift's window to the event time
+(`ScheduledShiftWindow`). `LabourPlanCommitted` carries the optional, additive `scheduled_shift_id`.
+`cmd/mcp` and `cmd/a2a` never start the consumer.
+
 ### Keying decisions
 
 The two consumers feed this context differently, and since ADR 0002
