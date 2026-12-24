@@ -6,7 +6,7 @@ package kafka
 // topic, wired in NewScheduledShiftConsumer) and dispatches on the full
 // CloudEvents types typeShiftScheduled and typeShiftCancelled; the associate
 // events on the same topic (QualificationGranted, QualificationRevoked), the
-// work rule event (work-rule-policy.WorkRulePolicyChanged, workforce-scheduling's
+// work rule event (workrulepolicy.WorkRulePolicyChanged, workforce-scheduling's
 // ADR 0012, aimed at workforce-management) and the roster events
 // (schedule.SchedulePublished, schedule.AssociateScheduled,
 // schedule.AssociateUnscheduled, workforce-scheduling's ADR 0013) and the
@@ -47,7 +47,7 @@ const (
 var workforceSchedulingIgnoredTypes = []string{
 	"com.warehouse.wms.workforce-scheduling.associate.QualificationGranted",
 	"com.warehouse.wms.workforce-scheduling.associate.QualificationRevoked",
-	"com.warehouse.wms.workforce-scheduling.work-rule-policy.WorkRulePolicyChanged",
+	"com.warehouse.wms.workforce-scheduling.workrulepolicy.WorkRulePolicyChanged",
 	"com.warehouse.wms.workforce-scheduling.schedule.SchedulePublished",
 	"com.warehouse.wms.workforce-scheduling.schedule.AssociateScheduled",
 	"com.warehouse.wms.workforce-scheduling.schedule.AssociateUnscheduled",
