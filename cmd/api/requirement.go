@@ -25,6 +25,10 @@ func wireRequirementSide(s *inboundhttp.Server, ad adapters, encoder ports.Event
 		// ADR 0023 decision 3: a changed plan surfaces its drift against
 		// the heads workforce-management committed for the key.
 		Commitments: ad.committedHeads,
+		// ADR 0029: a plan that names a scheduled_shift_id fills an omitted
+		// shift_start and hours from the local copy of workforce-scheduling's
+		// shifts; a disagreement with a value the caller sent is counted.
+		ScheduledShifts: ad.scheduledShifts, Metrics: ad.shiftMetrics,
 	}
 	s.GetLabourPlan = &usecases.GetLabourPlan{Plans: ad.labourPlans, Stations: ad.tallyReader}
 	s.ListLabourPlans = &usecases.ListLabourPlans{Plans: ad.labourPlans, Stations: ad.tallyReader}

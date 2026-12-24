@@ -14,7 +14,10 @@ cutover): EVERY POST is keyed — the key is GLOBAL (looked up alone,
 fingerprint = method + path + body hash), a missing key is 400
 `idempotency-key-required`, an invalid key 400 `idempotency-key-invalid`,
 key reuse with another request 409 `idempotency-key-reused`, and replays
-carry `Idempotency-Replayed: true`.
+carry `Idempotency-Replayed: true`. Every problem type has one replay class
+(ADR 0026): FINAL/OUTCOME refusals and 2xx answers are stored and replayed; a
+RETRYABLE refusal (version-conflict, process-path-not-found, ...) is not
+stored and releases the key, so the retry executes again.
 
 Phase 1 (current):
 
@@ -53,7 +56,7 @@ Requirement side (docs/adr/0023; REST only, **no MCP tool and no A2A skill**, de
 
 - `PUT /workload-forecasts/{site_id}/{path_id}`            -> `ReceiveWorkloadForecast` (201 new, 200 replaced or unchanged; no Idempotency-Key)
 - `GET /workload-forecasts/{site_id}/{path_id}`            -> `GetWorkloadForecast`
-- `PUT /labour-plans/{site_id}/{shift_id}/{path_id}`       -> `CommitLabourPlan` (omitted planned_heads derived from the stored forecast in [shift_start, shift_start + hours), else 422 missing-planned-heads)
+- `PUT /labour-plans/{site_id}/{shift_id}/{path_id}`       -> `CommitLabourPlan` (omitted planned_heads derived from the stored forecast in [shift_start, shift_start + hours), else 422 missing-planned-heads; an optional `scheduled_shift_id` fills an omitted shift_start/hours from the local copy of workforce-scheduling's shift, the caller's value always wins, response header `Window-Source`: 422 scheduled-shift-unknown (retryable), 422 scheduled-shift-window-unrepresentable, 422 scheduled-shift-site-mismatch (final: the shift is of another site; the legacy shift_id is not compared with the shift's code), 409 scheduled-shift-cancelled; an empty id is absent; ADR 0029)
 - `GET /labour-plans/{site_id}/{shift_id}/{path_id}`       -> `GetLabourPlan`
 - `GET /labour-plans?site_id=&shift_id=&limit=&cursor=`    -> `ListLabourPlans` (both filters required)
 
@@ -170,9 +173,12 @@ Errors (`application/problem+json`):
   whose window covers `location`/the window nor a derived STATION constraint
   (the detail names the step, location and window).
 - `422 non-positive-conversion-factor` / `422 missing-conversion-factor` /
-  `422 unsupported-normalization-unit` -- a WorkloadProfile/normalization
-  problem (bad factor, a needed factor never supplied, or a step's native
-  unit this phase cannot normalize to ORDER).
+  `422 unsupported-normalization-unit` / `422 rate-not-finite` -- a
+  WorkloadProfile/normalization problem (bad factor, a needed factor never
+  supplied, a step's native unit this phase cannot normalize to ORDER, or a
+  derived rate that overflows float64: a factor below about 1e-300, a huge
+  quantity, a huge station product, or on `GET /capacity-plans/{id}/variance`
+  a tiny `tasks_per_order`; MCP and A2A answer the same slug).
 - `400` -- `invalid-capacity-window` (`window_end` not after `window_start`;
   new with ADR 0003 -- before, an inverted window was a `422` miss) or a
   malformed `window_start`/`window_end`/`units_per_order`/

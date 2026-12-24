@@ -104,7 +104,10 @@ consumer.
   window start/end is carried — Phase 3 derives the `CapacityWindow` as
   `[event time, event time + planned_hours]`, a documented assumption to
   revisit if `workforce-management` later exposes a real shift-start
-  timestamp distinct from the event's own `time`. LABOR constraint rate =
+  timestamp distinct from the event's own `time`. (Amended by
+  [ADR 0029](0029-the-scheduled-shift-owns-the-shift-window.md): when the
+  labour plan of the line names a scheduled shift the local copy holds, the
+  window is that shift's; this derivation stays the fallback.) LABOR constraint rate =
   `planned_heads * planned_rate` in whatever native unit `planned_rate`
   is in for that `path_id` (units/hour per the fleet's established
   convention).

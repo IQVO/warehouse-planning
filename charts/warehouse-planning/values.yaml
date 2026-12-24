@@ -192,8 +192,8 @@ demand:
   # "warehouse-planning-demand").
   consumerGroup: ""
   # DEMAND_SITE_ID: the fallback site code (e.g. SIM1) for orders whose event
-  # carries no site_id (ADR 0021), and the site every task completion is
-  # attributed to -- the same `location` the labor and facility data use.
+  # carries no site_id (ADR 0021), and for task completions whose event carries
+  # no site_id (ADR 0028) -- the same `location` the labor and facility data use.
   siteId: ""
 
 # Dock-appointment consumer (docs/adr/0017, source switched by docs/adr/0020):
@@ -217,7 +217,8 @@ dockAppointments:
 # TaskCompleted events (warehouse.fulfillment.events) into the local
 # observed-capacity read model behind GET /capacity-plans/{id}/variance. ALWAYS
 # on (docs/adr/0016): REQUIRED, the chart refuses to render while it is empty.
-# Completions carry no site, so they are attributed to demand.siteId.
+# A completion is attributed to its event's own site_id (ADR 0028), or to
+# demand.siteId when the event carries none.
 observed:
   # OBSERVED_CAPACITY_CONSUMER_GROUP: a STABLE Kafka consumer group id
   # (warehouse-infra pins "warehouse-planning-observed-capacity").
@@ -250,6 +251,18 @@ processFlow:
   # (warehouse-infra pins "warehouse-planning-process-flows"). A new group
   # starts from the earliest retained message and rebuilds the copy.
   consumerGroup: "warehouse-planning-process-flows"
+
+# Scheduled shift consumer (docs/adr/0029): workforce-scheduling's ShiftScheduled /
+# ShiftCancelled events (warehouse.workforce-scheduling.events, its INTEGRATION
+# topic) into the local copy of the scheduled shifts a labour plan fills its
+# shift window from. ALWAYS on (docs/adr/0016): the chart refuses to render
+# while the value is empty. The topic must exist before the first sync (a group
+# consumer started before its topic exists is never assigned its partitions;
+# workforce-scheduling's ADR 0009 pre-creates it with its infrastructure).
+scheduledShift:
+  # SCHEDULED_SHIFT_CONSUMER_GROUP: a STABLE Kafka consumer group id. A new
+  # group starts from the earliest retained message and rebuilds the copy.
+  consumerGroup: "warehouse-planning-scheduled-shifts"
 
 # The chart refuses to render unless database.url or database.existingSecret
 # is set (templates/_helpers.tpl: warehouse-planning.requireDatabase): the
@@ -342,12 +355,16 @@ mcp:
     type: ClusterIP
     port: 8090
     targetPort: 8090
-  # Kong exposure of the MCP server (mcp-route.yaml): host path
+  # Agent Router exposure of the MCP server (mcp-route.yaml): host path
   # /api/mcp/<context> rewritten to /mcp. Off by default; warehouse-infra
   # turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/mcp/warehouse-planning"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""
@@ -381,19 +398,23 @@ a2a:
   # Absolute URL advertised on the Agent Card (A2A_AGENT_URL, mandatory in the
   # binary). Empty defaults to this release's in-cluster Service DNS
   # (http://<release>-a2a.<ns>.svc.cluster.local:8093/); warehouse-infra can
-  # override it with the Kong path when the agent must be reachable off-cluster.
+  # override it with the Agent Router path when the agent must be reachable off-cluster.
   agentUrl: ""
   service:
     type: ClusterIP
     port: 8093
     targetPort: 8093
-  # Kong exposure of the A2A agent (a2a-route.yaml): host path
+  # Agent Router exposure of the A2A agent (a2a-route.yaml): host path
   # /api/a2a/<context> rewritten to / (JSON-RPC root; the well-known agent
   # card stays reachable under the same prefix). Off by default;
   # warehouse-infra turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/a2a/warehouse-planning"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut long A2A calls and streamed (SSE) responses.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""

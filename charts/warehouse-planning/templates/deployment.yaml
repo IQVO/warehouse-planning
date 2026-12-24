@@ -123,6 +123,10 @@ spec:
             # integration topic): always on, group from processFlow.
             - name: PROCESS_FLOW_CONSUMER_GROUP
               value: {{ .Values.processFlow.consumerGroup | quote }}
+            # Scheduled shift consumer (docs/adr/0029, workforce-scheduling's
+            # integration topic): always on, group from scheduledShift.
+            - name: SCHEDULED_SHIFT_CONSUMER_GROUP
+              value: {{ .Values.scheduledShift.consumerGroup | quote }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

@@ -230,7 +230,7 @@ func TestProjectorRunMigratesProjectsAndDrainsCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode the plan's analytics events: %v", err)
 	}
-	producer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: outboundkafka.AnalyticsTopic, BatchTimeout: 10 * time.Millisecond}
+	producer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: outboundkafka.AnalyticsTopic, BatchTimeout: 10 * time.Millisecond}
 	t.Cleanup(func() { _ = producer.Close() })
 	out := make([]kafkago.Message, len(msgs))
 	for i, m := range msgs {

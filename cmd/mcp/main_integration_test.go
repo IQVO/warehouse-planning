@@ -78,7 +78,7 @@ func TestMCPAgainstPostgres_Section43PersistsPlanAndOutbox(t *testing.T) {
 		if err != nil || res.IsError {
 			t.Fatalf("%s: err=%v res=%+v", name, err, res)
 		}
-		return res.StructuredContent.(map[string]any)
+		return plainJSON(res.StructuredContent.(map[string]any))
 	}
 	const start, end = "2026-10-05T08:00:00Z", "2026-10-05T16:00:00Z"
 	for _, c := range []struct {

@@ -2,6 +2,7 @@ package processcapacity
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -151,5 +152,37 @@ func TestWorkloadProfile_NormalizeToOrderRate_UnsupportedUnit(t *testing.T) {
 	_, err := profile.NormalizeToOrderRate(mustRate(t, 100, UnitLine, time.Hour))
 	if !errors.Is(err, ErrUnsupportedNormalizationUnit) {
 		t.Fatalf("expected ErrUnsupportedNormalizationUnit, got %v", err)
+	}
+}
+
+// A conversion factor below about 1e-300 turns any real quantity into +Inf; the
+// normalised rate is refused instead of being handed to replies that cannot
+// carry it (PBT.md O1, fixed).
+func TestWorkloadProfile_NormalizeToOrderRate_RefusesNonFiniteRate(t *testing.T) {
+	profile := mustWorkloadProfile(t, f64ptr(1e-320), f64ptr(1e-320))
+	for _, unit := range []CapacityUnit{UnitUnit, UnitPackage} {
+		if _, err := profile.NormalizeToOrderRate(mustRate(t, 4000, unit, time.Hour)); !errors.Is(err, ErrRateNotFinite) {
+			t.Fatalf("%s: expected ErrRateNotFinite, got %v", unit, err)
+		}
+	}
+	// A huge quantity over an ordinary factor overflows the same way.
+	big := mustWorkloadProfile(t, f64ptr(0.5), f64ptr(0.5))
+	if _, err := big.NormalizeToOrderRate(mustRate(t, math.MaxFloat64, UnitUnit, time.Hour)); !errors.Is(err, ErrRateNotFinite) {
+		t.Fatalf("expected ErrRateNotFinite for MaxFloat64/0.5, got %v", err)
+	}
+	// The largest finite result is still accepted, ORDER passes through.
+	ok := mustWorkloadProfile(t, f64ptr(1), nil)
+	if got, err := ok.NormalizeToOrderRate(mustRate(t, math.MaxFloat64, UnitUnit, time.Hour)); err != nil || got.Quantity() != math.MaxFloat64 {
+		t.Fatalf("MaxFloat64/1 = %v, %v; want it accepted", got.Quantity(), err)
+	}
+}
+
+// The path composition surfaces the refusal for the step that overflows even
+// when another step is the minimum (the +Inf step used to hide behind it).
+func TestComposeStepCapacity_RefusesNonFiniteNormalizedRate(t *testing.T) {
+	pc := laborAt(t, "PICK", "SIM1", 4000, UnitUnit)
+	profile := mustWorkloadProfile(t, f64ptr(1e-320), nil)
+	if _, err := ComposeStepCapacity("PICK", StepInput{Registered: pc, Location: "SIM1"}, profile); !errors.Is(err, ErrRateNotFinite) {
+		t.Fatalf("got %v, want ErrRateNotFinite", err)
 	}
 }

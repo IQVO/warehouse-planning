@@ -96,8 +96,22 @@ const reportsServiceName = "warehouse-planning-reports"
 // auth middleware (fleet rule), no CORS: the service is cluster-internal.
 func NewReportsRouter(s *ReportsServer) http.Handler {
 	r := chi.NewRouter()
-	r.Use(otelchi.Middleware(reportsServiceName, otelchi.WithChiRoutes(r)))
-	r.Use(otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(reportsServiceName)))
+	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
+	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
+	// traces free of health-check noise.
+	r.Use(otelchi.Middleware(reportsServiceName, otelchi.WithChiRoutes(r),
+		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
+	requestDuration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(reportsServiceName))
+	r.Use(func(next http.Handler) http.Handler {
+		instrumented := requestDuration(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == healthzPath {
+				next.ServeHTTP(w, req)
+				return
+			}
+			instrumented.ServeHTTP(w, req)
+		})
+	})
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{statusKey: "ok"})
 	})
@@ -136,7 +150,7 @@ func (s *ReportsServer) parseRange(w http.ResponseWriter, r *http.Request) (repo
 	rg, err := report.ParseRange(q.Get("from"), q.Get("to"), now())
 	if err != nil {
 		writeProblem(w, http.StatusBadRequest,
-			problemInfo{"invalid-report-range", "from and to must form a valid RFC 3339 range of at most 366 days"},
+			problemInvalidReportRange,
 			err.Error(), r.URL.Path)
 		return report.Range{}, false
 	}
@@ -147,7 +161,7 @@ func (s *ReportsServer) parseRange(w http.ResponseWriter, r *http.Request) (repo
 // not echoed: it can carry SQL and connection details.
 func writeReportError(w http.ResponseWriter, r *http.Request) {
 	writeProblem(w, http.StatusInternalServerError,
-		problemInfo{"report-store-error", "The report could not be served"},
+		problemReportStoreError,
 		"the analytical database query failed", r.URL.Path)
 }
 

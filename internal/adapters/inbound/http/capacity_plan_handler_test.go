@@ -229,6 +229,7 @@ func TestHandler_CapacityPlan_CreateRejections(t *testing.T) {
 		{"step without capacity (other location)", func(b map[string]any) { b["location"] = "ELSEWHERE" }, http.StatusUnprocessableEntity, "missing-step-capacity"},
 		{"step without capacity (other window)", func(b map[string]any) { b["window_end"] = "2026-10-05T17:00:00Z" }, http.StatusUnprocessableEntity, "missing-step-capacity"},
 		{"non-positive factor", func(b map[string]any) { b["units_per_order"] = 0 }, http.StatusUnprocessableEntity, "non-positive-conversion-factor"},
+		{"factor so small the normalised rate overflows", func(b map[string]any) { b["units_per_order"] = 1e-320 }, http.StatusUnprocessableEntity, "rate-not-finite"},
 		{"missing factor", func(b map[string]any) { delete(b, "units_per_order") }, http.StatusUnprocessableEntity, "missing-conversion-factor"},
 		{"negative demand", func(b map[string]any) { b["assigned_demand"] = -1 }, http.StatusUnprocessableEntity, "negative-assigned-demand"},
 		{"absent demand", func(b map[string]any) { delete(b, "assigned_demand") }, http.StatusUnprocessableEntity, "missing-assigned-demand"},

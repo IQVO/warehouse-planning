@@ -33,6 +33,8 @@ func slugFor(err error) (slug string, ok bool) {
 		{processcapacity.ErrNonPositiveConversionFactor, "non-positive-conversion-factor"},
 		{processcapacity.ErrMissingConversionFactor, "missing-conversion-factor"},
 		{processcapacity.ErrUnsupportedNormalizationUnit, "unsupported-normalization-unit"},
+		{processcapacity.ErrRateNotFinite, "rate-not-finite"},
+		{observed.ErrRateNotFinite, "rate-not-finite"},
 		{processcapacity.ErrMissingStepCapacity, "missing-step-capacity"},
 		{usecases.ErrProcessPathNotFound, "process-path-not-found"},
 		{capacityplan.ErrNegativeDemand, "negative-assigned-demand"},
@@ -77,6 +79,6 @@ func mapError(err error) error {
 	if slug, ok := slugFor(err); ok {
 		return toolError(slug, err.Error())
 	}
-	slog.Error("mcp tool failed with an unexpected error", "error", err)
+	slog.Error("mcp tool failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
 	return toolError("internal-error", "an unexpected internal error occurred")
 }

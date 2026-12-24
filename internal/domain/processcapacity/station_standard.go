@@ -59,7 +59,8 @@ func (s StationStandard) PerStation() CapacityRate { return s.perStation }
 
 // CapacityFor returns the throughput of stationCount stations: the per-station
 // quantity multiplied by the count, in the same unit and over the same
-// period. A count below zero yields ErrNegativeQuantity (NewCapacityRate).
+// period. A count below zero yields ErrNegativeQuantity (NewCapacityRate); a
+// product that overflows float64 yields ErrRateNotFinite.
 func (s StationStandard) CapacityFor(stationCount int) (CapacityRate, error) {
-	return NewCapacityRate(s.perStation.Quantity()*float64(stationCount), s.perStation.Unit(), s.perStation.Period())
+	return newFiniteCapacityRate(s.perStation.Quantity()*float64(stationCount), s.perStation.Unit(), s.perStation.Period())
 }

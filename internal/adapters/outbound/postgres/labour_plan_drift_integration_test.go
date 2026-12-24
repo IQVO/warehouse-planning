@@ -71,7 +71,7 @@ func (s *driftStack) deliver(t *testing.T, eventID string, heads int) error {
 func (s *driftStack) plan(t *testing.T, heads int) {
 	t.Helper()
 	if _, err := s.commit.Handle(context.Background(), usecases.CommitLabourPlanCommand{
-		SiteID: "SIM1", ShiftID: "S1", PathID: "PICK", PlannedHeads: &heads, RateUnitsPerHour: 10, Hours: 8, InstalledStations: 12,
+		SiteID: "SIM1", ShiftID: "S1", PathID: "PICK", PlannedHeads: &heads, RateUnitsPerHour: 10, Hours: &eightHours, InstalledStations: 12,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -229,3 +229,5 @@ func TestMigration0015_ChecksAndUpDownUp(t *testing.T) {
 		t.Fatal("up again did not recreate labour_plan_commitments")
 	}
 }
+
+var eightHours = 8.0

@@ -89,6 +89,15 @@ type LaborCapacityConsumer struct {
 	// registration, which it never changes). Nil records no commitment.
 	Commitments *usecases.RecordShiftCommitment
 
+	// Windows is the scheduled shift's window of the labour plan a line is
+	// for (docs/adr/0029 decision 6): when the plan of (site, shift_id, path)
+	// names a scheduled shift the copy holds, the LABOR constraint's window is
+	// that shift's [starts_at, ends_at) instead of [event time, event time +
+	// planned_hours) (docs/adr/0001 addendum). Nil, a line without a shift_id
+	// and a plan without a (known, uncancelled) shift keep the event-time
+	// window exactly as it was.
+	Windows *usecases.ScheduledShiftWindow
+
 	// DLQ is this consumer's dead-letter writer (topic LaborTopic +
 	// DLQSuffix), built by NewLaborCapacityConsumer. A transient failure
 	// is retried domainMaxHandlerAttempts times before the message is
@@ -163,7 +172,7 @@ func (c *LaborCapacityConsumer) Run(ctx context.Context) error {
 func (c *LaborCapacityConsumer) HandleMessage(ctx context.Context, value []byte) error {
 	e, err := cloudevents.Decode(value)
 	if err != nil {
-		c.Logger.WarnContext(ctx, "skipping non-CloudEvents labor message", "error", err)
+		c.Logger.WarnContext(ctx, "skipping non-CloudEvents labor message", "error", sanitizeErr(err))
 		return nil
 	}
 	if e.Type() != typeShiftPlanCommitted {
@@ -172,12 +181,12 @@ func (c *LaborCapacityConsumer) HandleMessage(ctx context.Context, value []byte)
 
 	var data shiftPlanCommittedData
 	if err := e.DataAs(&data); err != nil {
-		c.Logger.WarnContext(ctx, "skipping malformed ShiftPlanCommitted payload", "error", err, "event_id", e.ID())
+		c.Logger.WarnContext(ctx, "skipping malformed ShiftPlanCommitted payload", "error", sanitizeErr(err), "event_id", sanitizeLog(e.ID()))
 		return nil
 	}
 	site := data.site()
 	if site == "" || data.PathID == "" {
-		c.Logger.WarnContext(ctx, "skipping ShiftPlanCommitted with missing site_code/building_id or path_id", "event_id", e.ID())
+		c.Logger.WarnContext(ctx, "skipping ShiftPlanCommitted with missing site_code/building_id or path_id", "event_id", sanitizeLog(e.ID()))
 		return nil
 	}
 
@@ -202,10 +211,15 @@ func (c *LaborCapacityConsumer) HandleMessage(ctx context.Context, value []byte)
 			return fmt.Errorf("claim processed event: %w", err)
 		}
 		if !claimed {
-			c.Logger.InfoContext(ctx, "skipping already-processed ShiftPlanCommitted event", "event_id", e.ID())
+			c.Logger.InfoContext(ctx, "skipping already-processed ShiftPlanCommitted event", "event_id", sanitizeLog(e.ID()))
 			return nil
 		}
 
+		cmd, source, err := c.withShiftWindow(ctx, cmd, site, data)
+		if err != nil {
+			return fmt.Errorf("read the scheduled shift window: %w", err)
+		}
+		c.Logger.DebugContext(ctx, "labor constraint window", "event_id", sanitizeLog(e.ID()), "window_source", string(source))
 		if err := c.registerLabor(ctx, cmd, e.ID()); err != nil {
 			return err
 		}
@@ -213,12 +227,31 @@ func (c *LaborCapacityConsumer) HandleMessage(ctx context.Context, value []byte)
 	})
 }
 
+// withShiftWindow prefers the scheduled shift's window to the event-time one
+// when the labour plan of the line's (site, shift_id, path) names a scheduled
+// shift the copy holds (docs/adr/0029 decision 6). It reports the source it
+// used: labourplan.WindowFromScheduledShift, or WindowFromEventTime when
+// nothing replaced the event-time window. A failed read is returned (a
+// transient failure: the message is retried), never swallowed.
+func (c *LaborCapacityConsumer) withShiftWindow(ctx context.Context, cmd usecases.RegisterProcessCapacityConstraintCommand, site string, data shiftPlanCommittedData) (usecases.RegisterProcessCapacityConstraintCommand, labourplan.WindowSource, error) {
+	shift := strings.TrimSpace(data.ShiftID)
+	if c.Windows == nil || shift == "" {
+		return cmd, labourplan.WindowFromEventTime, nil
+	}
+	start, end, found, err := c.Windows.For(ctx, site, shift, data.PathID)
+	if err != nil || !found {
+		return cmd, labourplan.WindowFromEventTime, err
+	}
+	cmd.WindowStart, cmd.WindowEnd = start, end
+	return cmd, labourplan.WindowFromScheduledShift, nil
+}
+
 // registerLabor upserts the LABOR constraint of the line. A domain-validation
 // rejection is logged and skipped (nil); anything else is returned wrapped.
 func (c *LaborCapacityConsumer) registerLabor(ctx context.Context, cmd usecases.RegisterProcessCapacityConstraintCommand, eventID string) error {
 	if _, err := c.Register.Handle(ctx, cmd); err != nil {
 		if usecases.IsDomainValidationError(err) {
-			c.Logger.WarnContext(ctx, "skipping ShiftPlanCommitted that failed domain validation", "error", err, "event_id", eventID)
+			c.Logger.WarnContext(ctx, "skipping ShiftPlanCommitted that failed domain validation", "error", sanitizeErr(err), "event_id", sanitizeLog(eventID))
 			return nil
 		}
 		return fmt.Errorf("register labor constraint: %w", err)
@@ -246,7 +279,7 @@ func (c *LaborCapacityConsumer) recordCommitment(ctx context.Context, data shift
 		CommittedHeads: data.PlannedHeads, ObservedAt: observedAt,
 	})
 	if usecases.IsCommitmentRejection(err) {
-		c.Logger.WarnContext(ctx, "skipping the labour plan drift of a ShiftPlanCommitted with an invalid commitment", "error", err, "event_id", eventID)
+		c.Logger.WarnContext(ctx, "skipping the labour plan drift of a ShiftPlanCommitted with an invalid commitment", "error", sanitizeErr(err), "event_id", sanitizeLog(eventID))
 		return nil
 	}
 	if err != nil {

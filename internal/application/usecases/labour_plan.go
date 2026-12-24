@@ -22,20 +22,42 @@ var (
 	// ErrLabourPlanNotFound is returned when no LabourPlan exists for the
 	// requested (site id, shift id, path id).
 	ErrLabourPlanNotFound = errors.New("usecases: no labour plan exists for this site, shift and path")
+
+	// ErrScheduledShiftUnknown is returned when the plan names a
+	// scheduled_shift_id the local copy of workforce-scheduling's shifts has
+	// never heard of. The copy may simply be BEHIND (the event is still on its
+	// way), so the refusal is retryable (docs/adr/0029 decision 4).
+	ErrScheduledShiftUnknown = errors.New("usecases: the scheduled shift is not known to this context yet")
+
+	// ErrScheduledShiftSiteMismatch is returned when the plan names a
+	// scheduled shift of ANOTHER site than the plan's own: the id resolves, and
+	// still must not give a site the hours of another one. A shift never
+	// changes its site, so the refusal is final.
+	ErrScheduledShiftSiteMismatch = errors.New("usecases: the scheduled shift belongs to another site than the labour plan")
+
+	// ErrScheduledShiftCancelled is returned when the plan names a scheduled
+	// shift that was cancelled: a cancel is terminal.
+	ErrScheduledShiftCancelled = errors.New("usecases: the scheduled shift was cancelled")
 )
 
 // CommitLabourPlanCommand is one commit of the heads a process path needs for
 // one shift at one site (docs/adr/0023 decision 2). PlannedHeads nil means
 // "derive them from the stored workload forecast", which needs ShiftStart.
+//
+// ScheduledShiftID optionally names the workforce-scheduling shift (docs/adr/0029):
+// then an omitted ShiftStart and Hours (nil) are filled from the local copy of
+// that shift, and a value the caller sent always wins. Without it nothing
+// changes: Hours nil is zero hours, refused as ever.
 type CommitLabourPlanCommand struct {
 	SiteID            string
 	ShiftID           string
 	PathID            string
 	PlannedHeads      *int
 	RateUnitsPerHour  float64
-	Hours             float64
+	Hours             *float64
 	InstalledStations int
 	ShiftStart        *time.Time
+	ScheduledShiftID  string
 }
 
 // LabourPlanView is a stored plan with the advisory warnings of its read:
@@ -54,6 +76,11 @@ type CommitLabourPlanResult struct {
 	LabourPlanView
 	Created bool
 	Changed bool
+
+	// WindowDisagreement is true when the plan names a scheduled shift and the
+	// caller's shift_start or hours disagreed with it (the caller won, and the
+	// plan's window source is "caller"; docs/adr/0029 decision 5).
+	WindowDisagreement bool
 }
 
 // CommitLabourPlan stores a commit of the LabourPlan aggregate: it builds the
@@ -82,6 +109,15 @@ type CommitLabourPlan struct {
 	// means no drift is ever surfaced by a plan commit.
 	Commitments ports.CommittedHeadsRepository
 
+	// ScheduledShifts is the local copy of workforce-scheduling's shifts a plan
+	// that names a scheduled_shift_id reads its window from (docs/adr/0029). Nil
+	// means none is wired: such a plan is refused as unknown.
+	ScheduledShifts ports.ScheduledShiftRepository
+
+	// Metrics counts the commits whose caller-supplied window disagreed with the
+	// scheduled shift. Nil is a no-op.
+	Metrics ports.WindowMetrics
+
 	// Now supplies the commit time (utcNow when nil).
 	Now func() time.Time
 }
@@ -89,8 +125,10 @@ type CommitLabourPlan struct {
 // Handle commits the plan. Errors: ErrMissingPlannedHeads, the aggregate's
 // validation errors (labourplan.ErrRequiredField, ErrInvalidCount,
 // ErrHeadsExceedStations, ErrInvalidRate, ErrInvalidHours,
-// ErrThroughputNotFinite), ports.ErrVersionConflict after the one retry, and
-// any store, tally, encoder or outbox failure.
+// ErrThroughputNotFinite), ErrScheduledShiftUnknown,
+// ErrScheduledShiftCancelled and labourplan.ErrWindowUnrepresentable for a plan
+// that names a scheduled shift, ports.ErrVersionConflict after the one retry,
+// and any store, tally, encoder or outbox failure.
 func (uc *CommitLabourPlan) Handle(ctx context.Context, cmd CommitLabourPlanCommand) (CommitLabourPlanResult, error) {
 	now := uc.Now
 	if now == nil {
@@ -105,6 +143,9 @@ func (uc *CommitLabourPlan) Handle(ctx context.Context, cmd CommitLabourPlanComm
 	if err != nil {
 		return CommitLabourPlanResult{}, err
 	}
+	if res.WindowDisagreement && uc.Metrics != nil {
+		uc.Metrics.WindowDisagreement(ctx)
+	}
 	return res, nil
 }
 
@@ -114,7 +155,12 @@ func (uc *CommitLabourPlan) Handle(ctx context.Context, cmd CommitLabourPlanComm
 func (uc *CommitLabourPlan) commit(ctx context.Context, cmd CommitLabourPlanCommand, at time.Time) (CommitLabourPlanResult, error) {
 	var res CommitLabourPlanResult
 	err := uc.UnitOfWork.Do(ctx, func(ctx context.Context) error {
-		spec, err := uc.spec(ctx, cmd)
+		win, err := uc.window(ctx, cmd)
+		if err != nil {
+			return err
+		}
+		res.WindowDisagreement = win.disagreed
+		spec, err := uc.spec(ctx, cmd, win)
 		if err != nil {
 			return err
 		}
@@ -153,22 +199,24 @@ func (uc *CommitLabourPlan) commit(ctx context.Context, cmd CommitLabourPlanComm
 
 // spec builds the plan content. Sent heads are used as sent
 // (heads_source request); omitted ones are derived (heads_source forecast).
-func (uc *CommitLabourPlan) spec(ctx context.Context, cmd CommitLabourPlanCommand) (labourplan.Spec, error) {
+func (uc *CommitLabourPlan) spec(ctx context.Context, cmd CommitLabourPlanCommand, win shiftWindow) (labourplan.Spec, error) {
 	s := labourplan.Spec{
 		SiteID:            cmd.SiteID,
 		ShiftID:           cmd.ShiftID,
 		PathID:            cmd.PathID,
 		RateUnitsPerHour:  cmd.RateUnitsPerHour,
-		Hours:             cmd.Hours,
+		Hours:             win.hours,
 		InstalledStations: cmd.InstalledStations,
-		ShiftStart:        cmd.ShiftStart,
+		ShiftStart:        win.start,
 		HeadsSource:       labourplan.HeadsFromRequest,
+		ScheduledShiftID:  cmd.ScheduledShiftID,
+		WindowSource:      win.source,
 	}
 	if cmd.PlannedHeads != nil {
 		s.PlannedHeads = *cmd.PlannedHeads
 		return s, nil
 	}
-	heads, err := uc.deriveHeads(ctx, cmd)
+	heads, err := uc.deriveHeads(ctx, cmd, win)
 	if err != nil {
 		return labourplan.Spec{}, err
 	}
@@ -180,11 +228,11 @@ func (uc *CommitLabourPlan) spec(ctx context.Context, cmd CommitLabourPlanComman
 // [shift_start, shift_start + hours) / (rate x hours)). The rate and hours
 // rules are checked first, so an unusable hours is reported as itself and
 // never as a shift without forecast data.
-func (uc *CommitLabourPlan) deriveHeads(ctx context.Context, cmd CommitLabourPlanCommand) (int, error) {
-	if _, err := labourplan.DeriveHeads(0, cmd.RateUnitsPerHour, cmd.Hours); err != nil {
+func (uc *CommitLabourPlan) deriveHeads(ctx context.Context, cmd CommitLabourPlanCommand, win shiftWindow) (int, error) {
+	if _, err := labourplan.DeriveHeads(0, cmd.RateUnitsPerHour, win.hours); err != nil {
 		return 0, err
 	}
-	if cmd.ShiftStart == nil || uc.Forecasts == nil {
+	if win.start == nil || uc.Forecasts == nil {
 		return 0, ErrMissingPlannedHeads
 	}
 	forecast, found, err := uc.Forecasts.Get(ctx, cmd.SiteID, labourplan.CanonicalPathID(cmd.PathID))
@@ -194,11 +242,11 @@ func (uc *CommitLabourPlan) deriveHeads(ctx context.Context, cmd CommitLabourPla
 	if !found {
 		return 0, ErrMissingPlannedHeads
 	}
-	units, buckets := forecast.QuantityDueIn(*cmd.ShiftStart, labourplan.ShiftEnd(*cmd.ShiftStart, cmd.Hours))
+	units, buckets := forecast.QuantityDueIn(*win.start, labourplan.ShiftEnd(*win.start, win.hours))
 	if buckets == 0 {
 		return 0, ErrMissingPlannedHeads
 	}
-	return labourplan.DeriveHeads(units, cmd.RateUnitsPerHour, cmd.Hours)
+	return labourplan.DeriveHeads(units, cmd.RateUnitsPerHour, win.hours)
 }
 
 // GetLabourPlan reads the stored plan of (site, shift, path) with its station

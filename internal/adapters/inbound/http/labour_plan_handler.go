@@ -1,6 +1,7 @@
 package http
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -10,14 +11,11 @@ import (
 	"github.com/claudioed/warehouse-planning/internal/application/usecases"
 )
 
-// Problem categories of the labour-plan request that the adapter itself
-// detects.
-var (
-	problemMalformedShiftStart      = problemInfo{slug: "malformed-shift-start", title: "shift_start must be an RFC3339 timestamp"}
-	problemMissingInstalledStations = problemInfo{slug: "missing-installed-stations", title: "installed_stations is required"}
-	problemMissingSiteID            = problemInfo{slug: "missing-site-id", title: "site_id is required"}
-	problemMissingShiftID           = problemInfo{slug: "missing-shift-id", title: "shift_id is required"}
-)
+// windowSourceHeader is the response header of a PUT of a plan that names a
+// scheduled shift: where its window came from, "caller" or "scheduled-shift"
+// (docs/adr/0029 decision 5). "caller" next to a shift whose window differs is
+// how a disagreement shows on the wire.
+const windowSourceHeader = "Window-Source"
 
 // labourPlanListFilters are the declared filters of GET /labour-plans.
 var labourPlanListFilters = []string{"site_id", "shift_id"}
@@ -30,13 +28,17 @@ const missingListFilterDetail = "the site_id and shift_id query parameters must 
 // {path_id}'s body (docs/adr/0023 decision 2). planned_heads and shift_start
 // are optional; an omitted planned_heads is derived from the stored workload
 // forecast, which needs shift_start. installed_stations is a pointer so an
-// absent one is refused instead of read as zero stations.
+// absent one is refused instead of read as zero stations. hours is a pointer
+// so an omitted one can be told from zero: with a scheduled_shift_id an omitted
+// shift_start and hours are filled from that shift, and a value sent always
+// wins (docs/adr/0029); without one an omitted hours is refused as ever.
 type commitLabourPlanRequest struct {
-	PlannedHeads      *int    `json:"planned_heads"`
-	RateUnitsPerHour  float64 `json:"rate_units_per_hour"`
-	Hours             float64 `json:"hours"`
-	InstalledStations *int    `json:"installed_stations"`
-	ShiftStart        string  `json:"shift_start"`
+	PlannedHeads      *int     `json:"planned_heads"`
+	RateUnitsPerHour  float64  `json:"rate_units_per_hour"`
+	Hours             *float64 `json:"hours"`
+	InstalledStations *int     `json:"installed_stations"`
+	ShiftStart        string   `json:"shift_start"`
+	ScheduledShiftID  string   `json:"scheduled_shift_id"`
 }
 
 // labourPlanResponse is one stored plan: every field of the plan, where its
@@ -52,6 +54,8 @@ type labourPlanResponse struct {
 	InstalledStations int      `json:"installed_stations"`
 	ShiftStart        *string  `json:"shift_start,omitempty"`
 	HeadsSource       string   `json:"heads_source"`
+	ScheduledShiftID  *string  `json:"scheduled_shift_id,omitempty"`
+	WindowSource      *string  `json:"window_source,omitempty"`
 	Version           int64    `json:"version"`
 	Warnings          []string `json:"warnings"`
 }
@@ -81,6 +85,13 @@ func (s *Server) handleCommitLabourPlan(w http.ResponseWriter, r *http.Request) 
 	status := http.StatusOK
 	if res.Created {
 		status = http.StatusCreated
+	}
+	if source := res.Plan.Spec().WindowSource; source != "" {
+		w.Header().Set(windowSourceHeader, string(source))
+		if res.WindowDisagreement {
+			slog.InfoContext(r.Context(), "labour plan window: the caller's shift_start or hours disagree with the scheduled shift; the caller wins",
+				"window_source", string(source), "scheduled_shift_id", logReplacer.Replace(cmd.ScheduledShiftID))
+		}
 	}
 	writeJSON(w, status, toLabourPlanResponse(res.LabourPlanView))
 }
@@ -159,6 +170,7 @@ func toCommitLabourPlanCommand(w http.ResponseWriter, r *http.Request, req commi
 		Hours:             req.Hours,
 		InstalledStations: *req.InstalledStations,
 		ShiftStart:        shiftStart,
+		ScheduledShiftID:  req.ScheduledShiftID,
 	}, true
 }
 
@@ -179,6 +191,10 @@ func toLabourPlanResponse(v usecases.LabourPlanView) labourPlanResponse {
 	if s.ShiftStart != nil {
 		start := s.ShiftStart.UTC().Format(time.RFC3339)
 		resp.ShiftStart = &start
+	}
+	if s.ScheduledShiftID != "" {
+		id, source := s.ScheduledShiftID, string(s.WindowSource)
+		resp.ScheduledShiftID, resp.WindowSource = &id, &source
 	}
 	return resp
 }

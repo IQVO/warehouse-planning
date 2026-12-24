@@ -48,6 +48,7 @@ func Run(t *testing.T, newFixture func(t *testing.T) Fixture) {
 		{"workload forecasts", versionedCases(forecasts)},
 		{"labour plans", versionedCases(plans)},
 		{"labour plan list", listCases},
+		{"labour plan scheduled shift", scheduledShiftPlanCases},
 		{"unit of work", unitOfWorkCases},
 		{"committed heads", committedHeadsCases},
 		{"capacity plans", capacityPlanCases},

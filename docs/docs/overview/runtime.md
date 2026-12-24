@@ -30,7 +30,7 @@ ports with their adapters.
 | --- | --- | --- | --- | --- |
 | `cmd/api` | REST API, the six domain Kafka consumers, the outbox relay | `HTTP_ADDR` `:8080` | `/healthz`, `/readyz` | OLTP Postgres (`DATABASE_URL`, required) and Kafka (`KAFKA_BROKERS`, required) |
 | `cmd/mcp` | MCP server (Streamable HTTP, 14 tools); writes outbox rows but never relays them | `MCP_ADDR` `:8090` (`/` and `/mcp`) | `/healthz` | the same OLTP Postgres (`DATABASE_URL`, required) |
-| `cmd/a2a` | A2A agent ([ADR 0018](/docs/adr/0018-a2a-inbound-adapter); JSON-RPC over HTTP, 2 skills: `path_capacity` read, `evaluate_capacity_plan` write); writes outbox rows but never relays them | `A2A_ADDR` `:8093` (`/` and `/a2a`; card at `/.well-known/agent-card.json`) | `/healthz` | the same OLTP Postgres (`DATABASE_URL`, required) |
+| `cmd/a2a` | A2A agent ([ADR 0018](/docs/adr/0018-a2a-inbound-adapter); JSON-RPC over HTTP, 2 skills: `path_capacity` read, tagged `authority:L1`, `evaluate_capacity_plan` write, tagged `authority:L3`, [ADR 0027](/docs/adr/0027-agent-authority-levels)); writes outbox rows but never relays them | `A2A_ADDR` `:8093` (`/` and `/a2a`; card at `/.well-known/agent-card.json`) | `/healthz` | the same OLTP Postgres (`DATABASE_URL`, required) |
 | `cmd/planning-projector` | the only writer of the analytical database, fed by `warehouse.warehouse-planning.analytics` | `ADMIN_ADDR` `:8091` (admin only) | `/healthz`, `/readyz` (analytical Postgres ping and Kafka metadata) | analytical Postgres (`ANALYTICS_DATABASE_URL`, read-write) |
 | `cmd/planning-reports` | read-only `GET /reports/...` over the analytical database | `HTTP_ADDR` `:8092` | `/healthz`, `/readyz` (analytical Postgres ping) | analytical Postgres (`ANALYTICS_DATABASE_URL`, read-only transactions) |
 
@@ -115,9 +115,8 @@ non-zero when the relay or a consumer stops on its own, so the pod restarts.
   `OBSERVED_CAPACITY_CONSUMER_GROUP`, and the projector's
   `ANALYTICS_CONSUMER_GROUP`), never from string literals. Every consumer is
   always on ([ADR 0016](/docs/adr/0016-postgres-and-kafka-are-the-only-runtime)):
-  a missing group, or a missing `DEMAND_SITE_ID` (the site task completions are
-  attributed to and the fallback for orders without a `site_id`; dock
-  appointments carry their own `site_id`), is a boot error. The retired `INBOUND_DEMAND_CONSUMER_GROUP` is a
+  a missing group, or a missing `DEMAND_SITE_ID` (the fallback site for orders and task completions without a `site_id`;
+  dock appointments carry their own `site_id`), is a boot error. The retired `INBOUND_DEMAND_CONSUMER_GROUP` is a
   boot error too ([ADR 0020](/docs/adr/0020-inbound-demand-from-dock-scheduling)).
 
 Dead-lettering ([ADR 0007](/docs/adr/0007-outbox-and-resilient-consumers) §3,

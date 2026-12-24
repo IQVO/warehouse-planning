@@ -34,7 +34,13 @@ func requirementGoldenFiles() []goldenFile {
 	withoutStart := func(e requirementEncoder) ([]outbox.Message, error) {
 		return e.EncodeLabourPlanCommitted(goldenLabourPlanCommittedWithoutShiftStart())
 	}
-	return append(files, goldenFile{"LabourPlanCommitted-without-shift-start.events.json", "events", withoutStart})
+	withScheduledShift := func(e requirementEncoder) ([]outbox.Message, error) {
+		return e.EncodeLabourPlanCommitted(goldenLabourPlanCommittedWithScheduledShift())
+	}
+	return append(files,
+		goldenFile{"LabourPlanCommitted-without-shift-start.events.json", "events", withoutStart},
+		goldenFile{"LabourPlanCommitted-with-scheduled-shift.events.json", "events", withScheduledShift},
+		goldenFile{"LabourPlanCommitted-with-scheduled-shift.analytics.json", "analytics", withScheduledShift})
 }
 
 func readGolden(t *testing.T, name string) []byte {
@@ -85,6 +91,33 @@ func TestGolden_LabourPlanCommittedShiftStartIsAbsentWhenThePlanHasNone(t *testi
 		}
 		if wantStart != nil && got != wantStart {
 			t.Errorf("%s: shift_start = %v, want %v", file, got, wantStart)
+		}
+	}
+}
+
+// scheduled_shift_id is OMITTED (not null, not empty) when the plan names no
+// scheduled shift, so every pre-existing golden stays byte-identical, and
+// present, as sent, when it does (docs/adr/0029 decision 7).
+func TestGolden_LabourPlanCommittedScheduledShiftIDIsAdditive(t *testing.T) {
+	for file, want := range map[string]any{
+		"LabourPlanCommitted.events.json":                         nil,
+		"LabourPlanCommitted.analytics.json":                      nil,
+		"LabourPlanCommitted-without-shift-start.events.json":     nil,
+		"LabourPlanCommitted-with-scheduled-shift.events.json":    "0194f3c2-7b1a-7c3e-8a5d-1234567890ab",
+		"LabourPlanCommitted-with-scheduled-shift.analytics.json": "0194f3c2-7b1a-7c3e-8a5d-1234567890ab",
+	} {
+		var ev struct {
+			Data map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal(readGolden(t, file), &ev); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		got, present := ev.Data["scheduled_shift_id"]
+		if want == nil && present {
+			t.Errorf("%s: scheduled_shift_id = %v, want the key absent", file, got)
+		}
+		if want != nil && got != want {
+			t.Errorf("%s: scheduled_shift_id = %v, want %v", file, got, want)
 		}
 	}
 }

@@ -235,6 +235,7 @@ func (h *itHarness) itOK(t *testing.T, name string, args map[string]any) map[str
 		t.Fatalf("%s returned a tool error: %s", name, itToolText(res))
 	}
 	sc, isMap := res.StructuredContent.(map[string]any)
+	sc = plainJSON(sc) // numbers as float64 (go-sdk 1.9)
 	if !isMap {
 		t.Fatalf("%s: structured content = %#v, want an object", name, res.StructuredContent)
 	}

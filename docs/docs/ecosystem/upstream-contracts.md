@@ -24,6 +24,7 @@ flowchart LR
   DS[dock-scheduling] -- "Kafka: DockAppointmentBooked / Rescheduled / Cancelled / NoShow" --> API
   FE[fulfillment-execution] -- "Kafka: TaskCompleted" --> API
   LPF[labor-performance] -- "Kafka: LaborStandardDefined / Revised" --> API
+  WSC[workforce-scheduling] -- "Kafka: ShiftScheduled / ShiftCancelled" --> API
   CON[warehouse-console remote capacity_mfe] -- "REST via Kong /api/warehouse-planning" --> API
   SIM[e2e-tests warehouse-day simulation] -- "REST: PUT workload forecast, PUT labour plan" --> API
   AGT[warehouse-ops-agent] -- "MCP: 4 read-only tools" --> MCP
@@ -54,6 +55,7 @@ twice only to keep the upstream and downstream edges readable.
 | upstream | `dock-scheduling` | Kafka, `warehouse.dock-scheduling.events` | `...dock-scheduling.dockappointment.DockAppointmentBooked`, `...DockAppointmentRescheduled`, `...DockAppointmentCancelled`, `...DockAppointmentNoShow` | transient: retried 5 times; deterministic: dead-lettered at once; `warehouse.dock-scheduling.events.dlq`; consumer always on |
 | upstream | `fulfillment-execution` | Kafka, `warehouse.fulfillment.events` | `...fulfillment-execution.task.TaskCompleted` | same, `warehouse.fulfillment.events.dlq`; consumer always on |
 | upstream | `labor-performance` | Kafka, `warehouse.labor-performance.events` (its integration topic) | `...labor-performance.standard.LaborStandardDefined`, `...LaborStandardRevised` (ADR 0022) | a deterministic failure goes to `warehouse.labor-performance.events.dlq` at once; transient errors retried 5 times, then the same DLQ; every other type ignored; consumer always on |
+| upstream | `workforce-scheduling` | Kafka, `warehouse.workforce-scheduling.events` (its integration topic) | `com.warehouse.wms.workforce-scheduling.shift.ShiftScheduled`, `...ShiftCancelled` (ADR 0029) | a deterministic failure goes to `warehouse.workforce-scheduling.events.dlq` (never retried); a transient one is retried, then dead-lettered; consumer always on |
 | inbound caller | `warehouse-console` (remote `capacity_mfe` from `web/`) | REST through Kong at `/api/warehouse-planning` | `apis/openapi.yaml` ([API reference](/docs/api-reference)) | RFC 7807 problem responses (`application/problem+json`); the call fails, nothing is retried by this service |
 | inbound caller | `warehouse-ops-agent` | MCP (Streamable HTTP, `cmd/mcp` on `:8090`) | `get_process_path_capacity`, `get_capacity_plan`, `get_storage_capacity`, `list_station_standards` ([MCP tools](/docs/mcp/tools)) | the tool returns an error result; how the agent degrades is that repo's concern |
 | inbound caller | planners; today the `e2e-tests` warehouse-day simulation (`cmd/warehouse-day/sim.go`) | REST `PUT /workload-forecasts/{site_id}/{path_id}`, `PUT /labour-plans/{site_id}/{shift_id}/{path_id}` and their reads (ADR 0023; REST only, no MCP tool or A2A skill) | `apis/openapi.yaml` | RFC 7807; the `PUT`s are idempotent, so a caller retries the same body safely |
@@ -156,8 +158,8 @@ The event carries no labour: the minutes per appointment (and per ASN) are an op
 | Type | `com.warehouse.wes.fulfillment-execution.task.TaskCompleted` |
 | Topic | `warehouse.fulfillment.events` |
 | Consumer group | `OBSERVED_CAPACITY_CONSUMER_GROUP` (required, no default) |
-| Fields used | `task_id` (must equal the CloudEvents `subject`), `task_type`, `duration_seconds` (optional) and the CloudEvents `time` |
-| Effect | adds the completion to the `observed_capacity` minute bucket of (`DEMAND_SITE_ID`, upper-cased `task_type`); a redelivered `id` adds nothing |
+| Fields used | `task_id` (must equal the CloudEvents `subject`), `task_type`, `duration_seconds` (optional), `site_id` (optional; fulfillment-execution ADR 0070) and the CloudEvents `time` |
+| Effect | adds the completion to the `observed_capacity` minute bucket of (the event's `site_id`, else the fallback `DEMAND_SITE_ID`, ADR 0028; upper-cased `task_type`); a redelivered `id` adds nothing |
 | Ignored | every other type on the topic |
 
 Observed throughput is in tasks, not orders. It is read only by the advisory `GET /capacity-plans/{id}/variance` (and MCP `get_capacity_plan_variance`), which needs a caller-supplied `tasks_per_order` and never changes a plan or a planned capacity.
@@ -175,6 +177,20 @@ Observed throughput is in tasks, not orders. It is read only by the advisory `GE
 | Poison | unknown `process_type`, no stages, bad `status` or `version` -> DLQ `warehouse.process-path-management.events.dlq`, never retried, counted `rejected` (`warehouse_planning.process_flows.messages{outcome=...}`) |
 | Effect on reads | path capacity resolves an ACTIVE flow with the id first (`source: flow`), else the locally declared path (`source: local`); a RETIRED flow does not resolve |
 | Ignored | every other type on the topic (`ProcessPath*`, `CPTScheduleChanged`) |
+
+## Upstream: workforce-scheduling
+
+[ADR 0029](/docs/adr/0029-the-scheduled-shift-owns-the-shift-window) (producer side: workforce-scheduling ADR 0005, the calendar model, and ADR 0009, the events and the consumer obligation). Always on; `SCHEDULED_SHIFT_CONSUMER_GROUP` is required (chart `scheduledShift.consumerGroup`, chart default and warehouse-infra pin `warehouse-planning-scheduled-shifts`).
+
+| | |
+|---|---|
+| Topic | `warehouse.workforce-scheduling.events` (key and subject = `scheduled_shift_id`); never its analytics topic. Must exist (8 partitions) before the first start |
+| Types | `com.warehouse.wms.workforce-scheduling.shift.ShiftScheduled` (the FULL state: `scheduled_shift_id`, `site`, `shift_date`, `shift_code`, `starts_at`, `ends_at`, `version`) and `...shift.ShiftCancelled` (no window: `reason_code`, `version`) |
+| Copy | `scheduled_shifts` (migration 0020): one row per scheduled shift id |
+| Apply rule | the CloudEvents `id` is deduplicated; a message applies only when its `version` is HIGHER than the stored one (equal or lower = no-op); a cancel that arrives first is a tombstone that refuses lower or equal schedules; claim and apply in ONE unit of work |
+| Poison | not CloudEvents 1.0, no id/site/code/time, a bad date, version or instant, a window that does not end after it starts -> DLQ `warehouse.workforce-scheduling.events.dlq`, never retried, counted `poison` (`warehouse_planning.scheduled_shifts.messages{outcome=...}`) |
+| Effect | a labour plan that names a `scheduled_shift_id` (of its own site) fills an omitted `shift_start` and `hours` from the copy, the caller always wins; the labor consumer gives the LABOR constraint the shift's window (the plan's own when its caller typed it) |
+| Ignored | every other type on the topic (`QualificationGranted`, `QualificationRevoked`, any later type) |
 
 ## Upstream: labor-performance
 

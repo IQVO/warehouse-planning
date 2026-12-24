@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
@@ -32,10 +33,15 @@ const observedCapacityConsumerName = "observed-capacity-consumer"
 
 // taskCompletedData mirrors (the subset of) fulfillment-execution's
 // TaskCompleted `data` this service reads -- hand-mirrored, never imported from
-// that service's Go types. The payload carries no site and no process path:
-// task_type (the process STEP) is the only attribution (docs/adr/0017).
+// that service's Go types. The payload carries no process path: task_type (the
+// process STEP) names the step, and the optional site_id names the site
+// (docs/adr/0017, docs/adr/0028).
 type taskCompletedData struct {
 	TaskID string `json:"task_id"`
+	// SiteID is the site the task's work was done at (fulfillment-execution's
+	// ADR 0070). Optional: omitted when the producer knows no site, and absent
+	// from events published before it existed. Blank means absent.
+	SiteID string `json:"site_id"`
 	// TaskType is omitted by the producer only when the task can no longer be
 	// found; such a completion cannot be attributed to a step.
 	TaskType string `json:"task_type"`
@@ -45,8 +51,9 @@ type taskCompletedData struct {
 
 // ObservedCapacityConsumer maintains the observed-capacity read model from
 // fulfillment-execution's TaskCompleted events: completed tasks per (site,
-// process step, minute). Every completion is attributed to ONE configured site,
-// Location: the events carry none (docs/adr/0017 decision 3).
+// process step, minute). A completion is attributed to the site its event
+// carries (site_id); one without a site falls back to the ONE configured site,
+// Location (docs/adr/0028, which supersedes docs/adr/0017 decision 3).
 //
 // Delivery is at-least-once with an atomic effect: the processed-event claim
 // and the additive bucket write are ONE unit of work
@@ -56,8 +63,8 @@ type taskCompletedData struct {
 type ObservedCapacityConsumer struct {
 	Reader Reader
 	Record *usecases.RecordObservedCompletion
-	// Location is the site every consumed completion is attributed to
-	// (DEMAND_SITE_ID).
+	// Location is the FALLBACK site (DEMAND_SITE_ID): the site of a completion
+	// whose event carries no site_id.
 	Location string
 	Logger   *slog.Logger
 	Retry    RetryPolicy
@@ -142,7 +149,7 @@ func (c *ObservedCapacityConsumer) HandleMessage(ctx context.Context, value []by
 		return fmt.Errorf("record observed completion: %w", err)
 	}
 	if outcome == usecases.OutcomeDuplicate {
-		c.Logger.InfoContext(ctx, "skipping already-processed task event", "event_id", e.ID())
+		c.Logger.InfoContext(ctx, "skipping already-processed task event", "event_id", sanitizeLog(e.ID()))
 	}
 	return nil
 }
@@ -158,11 +165,21 @@ func (c *ObservedCapacityConsumer) completionFrom(subject string, at time.Time, 
 		return observed.Completion{}, errBlankTaskID
 	}
 	return observed.NewCompletion(observed.CompletionParams{
-		Location:        c.Location,
+		Location:        c.siteOf(data),
 		ProcessType:     data.TaskType,
 		At:              at,
 		DurationSeconds: data.DurationSeconds,
 	})
+}
+
+// siteOf is the site a completion belongs to: the event's own site_id
+// (surrounding space trimmed), or the configured fallback when it is absent or
+// blank (docs/adr/0028; the same rule as OrderDemandConsumer.siteOf).
+func (c *ObservedCapacityConsumer) siteOf(data taskCompletedData) string {
+	if site := strings.TrimSpace(data.SiteID); site != "" {
+		return site
+	}
+	return c.Location
 }
 
 // Close releases the underlying Kafka reader and dead-letter writer.

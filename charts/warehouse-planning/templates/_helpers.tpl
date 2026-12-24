@@ -179,25 +179,25 @@ kafka.enabled is kept only so values written before ADR 0016 still render
 {{- end -}}
 
 {{/*
-The seven consumers (labor capacity, storage capacity, order demand, dock
-appointments, task completions, labour standards, process flows) always run, each under a STABLE consumer group
+The eight consumers (labor capacity, storage capacity, order demand, dock
+appointments, task completions, labour standards, process flows, scheduled shifts) always run, each under a STABLE consumer group
 id that must come from values (cmd/api exits at boot without
 LABOR_CAPACITY_CONSUMER_GROUP, STORAGE_CAPACITY_CONSUMER_GROUP,
 DEMAND_CONSUMER_GROUP, DOCK_APPOINTMENT_CONSUMER_GROUP,
-OBSERVED_CAPACITY_CONSUMER_GROUP, LABOR_STANDARD_CONSUMER_GROUP and PROCESS_FLOW_CONSUMER_GROUP; the binary has no default group, which would
+OBSERVED_CAPACITY_CONSUMER_GROUP, LABOR_STANDARD_CONSUMER_GROUP, PROCESS_FLOW_CONSUMER_GROUP and SCHEDULED_SHIFT_CONSUMER_GROUP; the binary has no default group, which would
 let a locally run process join the live one). A stable id is what lets a
 rescheduled pod resume from its committed offsets. laborStandard.consumerGroup
-(docs/adr/0022) and processFlow.consumerGroup (docs/adr/0025) have a chart default equal to warehouse-infra's pin; an empty
+(docs/adr/0022) and processFlow.consumerGroup (docs/adr/0025) have a chart default equal to warehouse-infra's pin, scheduledShift.consumerGroup (docs/adr/0029) a chart default of its own; an empty
 value is refused like the others.
 The order and task-completion consumers also need a configured site
-(DEMAND_SITE_ID): task completions carry no site, and it is the fallback for
-orders whose event carries no site_id (docs/adr/0021). Dock appointments carry
+(DEMAND_SITE_ID): the fallback for orders (docs/adr/0021) and task
+completions (docs/adr/0028) whose event carries no site_id. Dock appointments carry
 their own site_id (docs/adr/0020).
 The retired inbound-receiving source (`inbound.consumerGroup`,
 INBOUND_DEMAND_CONSUMER_GROUP) is refused here, loudly, like the binary does.
 */}}
 {{- define "warehouse-planning.requireConsumerGroups" -}}
-{{- range $c := list (dict "section" "config" "key" "laborCapacityConsumerGroup" "env" "LABOR_CAPACITY_CONSUMER_GROUP") (dict "section" "config" "key" "storageCapacityConsumerGroup" "env" "STORAGE_CAPACITY_CONSUMER_GROUP") (dict "section" "demand" "key" "consumerGroup" "env" "DEMAND_CONSUMER_GROUP") (dict "section" "dockAppointments" "key" "consumerGroup" "env" "DOCK_APPOINTMENT_CONSUMER_GROUP") (dict "section" "observed" "key" "consumerGroup" "env" "OBSERVED_CAPACITY_CONSUMER_GROUP") (dict "section" "laborStandard" "key" "consumerGroup" "env" "LABOR_STANDARD_CONSUMER_GROUP") (dict "section" "processFlow" "key" "consumerGroup" "env" "PROCESS_FLOW_CONSUMER_GROUP") -}}
+{{- range $c := list (dict "section" "config" "key" "laborCapacityConsumerGroup" "env" "LABOR_CAPACITY_CONSUMER_GROUP") (dict "section" "config" "key" "storageCapacityConsumerGroup" "env" "STORAGE_CAPACITY_CONSUMER_GROUP") (dict "section" "demand" "key" "consumerGroup" "env" "DEMAND_CONSUMER_GROUP") (dict "section" "dockAppointments" "key" "consumerGroup" "env" "DOCK_APPOINTMENT_CONSUMER_GROUP") (dict "section" "observed" "key" "consumerGroup" "env" "OBSERVED_CAPACITY_CONSUMER_GROUP") (dict "section" "laborStandard" "key" "consumerGroup" "env" "LABOR_STANDARD_CONSUMER_GROUP") (dict "section" "processFlow" "key" "consumerGroup" "env" "PROCESS_FLOW_CONSUMER_GROUP") (dict "section" "scheduledShift" "key" "consumerGroup" "env" "SCHEDULED_SHIFT_CONSUMER_GROUP") -}}
 {{- if not (index (index $.Values $c.section) $c.key) -}}
 {{- fail (printf "%s.%s is required (%s): the consumer always runs on real Kafka and cmd/api exits at boot without a group. Use a STABLE id (ADR 0016)." $c.section $c.key $c.env) -}}
 {{- end -}}
@@ -206,7 +206,7 @@ INBOUND_DEMAND_CONSUMER_GROUP) is refused here, loudly, like the binary does.
 {{- fail "inbound.consumerGroup is set (INBOUND_DEMAND_CONSUMER_GROUP) but that source is retired (docs/adr/0020): the inbound labour demand is read from dock-scheduling now. Remove inbound.consumerGroup and set dockAppointments.consumerGroup (DOCK_APPOINTMENT_CONSUMER_GROUP); cmd/api refuses to boot with the old variable." -}}
 {{- end -}}
 {{- if not .Values.demand.siteId -}}
-{{- fail "demand.siteId is required (DEMAND_SITE_ID): task completions carry no site and orders without a site_id need a fallback, so the site they are attributed to must be configured; cmd/api exits at boot without it (ADR 0016, ADR 0021)." -}}
+{{- fail "demand.siteId is required (DEMAND_SITE_ID): orders and task completions without a site_id need a fallback, so that site must be configured; cmd/api exits at boot without it (ADR 0016, ADR 0021, ADR 0028)." -}}
 {{- end -}}
 {{- end -}}
 

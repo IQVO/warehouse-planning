@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -189,5 +190,49 @@ func TestUnitOfWork_Postgres_RealStatementErrorRollsBackEarlierWrites(t *testing
 	}
 	if got := r.rowCounts(t); got[0] != 0 {
 		t.Fatalf("claim survived a failed unit of work: %v", got)
+	}
+}
+
+// A JOINED unit of work whose attempt genuinely fails a statement -- a
+// duplicate (consumer, event_id) insert is a 23505 that ABORTS the shared
+// transaction, exactly a concurrent publish winning the one-PUBLISHED-per-key
+// unique index -- rolls back to its entry savepoint: the attempt's partial
+// writes are discarded and the shared transaction is HEALED, so a rerun of
+// the work on the same joined transaction executes on a live statement
+// context instead of dying 25P02 (the class behind the publish-loss 409).
+func TestUnitOfWork_Postgres_JoinedStatementFailureHealsTheTransactionForTheRerun(t *testing.T) {
+	r := newUowRepos(t)
+	err := r.uow.Do(context.Background(), func(outer context.Context) error {
+		// First joined attempt: claim, then a genuine duplicate insert.
+		attemptErr := r.uow.Do(outer, func(ctx context.Context) error {
+			if _, err := r.processed.Claim(ctx, "c", "e1"); err != nil {
+				return err
+			}
+			tx, _ := pgtx.From(ctx)
+			_, err := tx.Exec(ctx, "INSERT INTO processed_events (consumer, event_id) VALUES ('c', 'e1')")
+			if err == nil {
+				return errors.New("the duplicate insert succeeded: processed_events has no primary key")
+			}
+			return err
+		})
+		if attemptErr == nil {
+			return errors.New("the duplicate insert did not fail the joined attempt")
+		}
+		// The rerun on the SAME shared transaction: without the entry
+		// savepoint this Claim dies 25P02 on the aborted transaction.
+		return r.uow.Do(outer, func(ctx context.Context) error {
+			claimed, err := r.processed.Claim(ctx, "c", "e1")
+			if err != nil || !claimed {
+				return fmt.Errorf("rerun claim = %v, %v; want the healed transaction to accept it (attempt failed with %v)", claimed, err, attemptErr)
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	// Only the rerun's claim committed; the aborted attempt's wrote nothing.
+	if got := r.rowCounts(t); got[0] != 1 {
+		t.Fatalf("processed_events rows = %d, want 1 (the rerun's claim only)", got[0])
 	}
 }

@@ -1,0 +1,1530 @@
+{
+  "apiVersion": "warehouse/mcp-primitives/v1",
+  "server": "com.warehouse.wes/warehouse-planning",
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Evaluate assigned demand (orders) against a process path's capacity over a window and store a DRAFT capacity plan, returning path capacity (ORDER/hour), capacity over the window, shortage (orders, 0 if none), the bottleneck step and demand_source. assigned_demand is optional: when omitted it defaults to the orders order-management expects at the location in the window (get_expected_demand; demand_source orders) and fails with missing-assigned-demand when there are none; a stated value always wins (demand_source request). The window is matched by coverage: a registered constraint window applies to a step when it covers the plan window (newest window start wins per constraint type). Writes the plan and queues its integration events in the transactional outbox; each call creates a new plan.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "warehouse_id": {
+            "type": "string",
+            "description": "the warehouse the plan is for, e.g. WH-1"
+          },
+          "site_id": {
+            "type": "string",
+            "description": "REQUIRED canonical site code (a facility-layout Site site_code, e.g. SIM1) the plan is scoped to; never inferred from warehouse_id or location"
+          },
+          "location": {
+            "type": "string",
+            "description": "the location whose step capacities are used, e.g. FC01"
+          },
+          "window_start": {
+            "type": "string",
+            "description": "plan window start, RFC3339 timestamp; a registered capacity window applies to a step when it COVERS [window_start, window_end), not only when equal"
+          },
+          "window_end": {
+            "type": "string",
+            "description": "plan window end, RFC3339 timestamp; must be after window_start"
+          },
+          "path_id": {
+            "type": "string",
+            "description": "the registered process path to evaluate"
+          },
+          "assigned_demand": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "OPTIONAL demand assigned to the window, in ORDERS (must not be negative; 0 is a real figure). When given it is used exactly as stated. When omitted, the plan uses the number of orders order-management has promised at this location inside the window (see get_expected_demand) and demand_source is orders; if there are none the call fails with missing-assigned-demand - the demand is never silently zero"
+          },
+          "units_per_order": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "workload conversion factor: UNIT per ORDER; required if any step is measured in UNIT"
+          },
+          "packages_per_order": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "workload conversion factor: PACKAGE per ORDER; required if any step is measured in PACKAGE"
+          },
+          "tasks_per_order": {
+            "type": "object",
+            "description": "OPTIONAL tasks per ORDER for a process type, keyed by process type (e.g. PACK 1.0); every value must be positive. A step's labour requirement is tasks x the labor-performance standard seconds of its task type, where tasks = assigned_demand x this factor (a PICK step uses the released order lines instead when demand_source is orders). A step without a factor or without a standard is reported known=false with a reason, never guessed",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "demand_source": {
+            "type": "string",
+            "description": "OPTIONAL where the demand comes from: request (assigned_demand as stated; the default when it is given), orders (the orders order-management promised in the window; the default when assigned_demand is omitted) or forecast (the units of the workload forecast whose bucket cpt is in [window_start, window_end), divided by units_per_order and rounded UP to orders; units_per_order is then required, missing-units-per-order otherwise). orders and forecast refuse a stated assigned_demand (demand-source-conflict); no forecast bucket in the window is missing-assigned-demand, never zero"
+          },
+          "forecast_path_id": {
+            "type": "string",
+            "description": "OPTIONAL with demand_source forecast only: the process path whose workload forecast is read at site_id (e.g. PICK, the wes path the volume enters); defaults to path_id. Case-insensitive (read upper-cased)"
+          },
+          "scenario": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "OPTIONAL what-if label of the plan, 1 to 64 characters (e.g. second pack line open); several DRAFT plans of one site, path and window are scenarios to compare. Stored and returned; an empty label is refused (invalid-scenario)"
+          }
+        },
+        "required": [
+          "warehouse_id",
+          "site_id",
+          "location",
+          "window_start",
+          "window_end",
+          "path_id"
+        ],
+        "additionalProperties": false
+      },
+      "name": "create_capacity_plan",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "warehouse_id": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "window_start": {
+            "type": "string"
+          },
+          "window_end": {
+            "type": "string"
+          },
+          "path_id": {
+            "type": "string"
+          },
+          "assigned_demand": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "path_capacity": {
+            "type": "number"
+          },
+          "bottleneck_step": {
+            "type": "string"
+          },
+          "capacity_over_window": {
+            "type": "number"
+          },
+          "shortage": {
+            "type": "number"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "superseded_by": {
+            "type": "string"
+          },
+          "demand_source": {
+            "type": "string"
+          },
+          "forecast_path_id": {
+            "type": "string"
+          },
+          "scenario": {
+            "type": "string"
+          },
+          "bottleneck_constraint": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "inbound_appointments": {
+            "type": "integer"
+          },
+          "inbound_labour_minutes": {
+            "type": "number"
+          },
+          "inbound_average_heads": {
+            "type": "number"
+          },
+          "inbound_standard_missing": {
+            "type": "boolean"
+          },
+          "labour_requirement": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "process_type": {
+                  "type": "string"
+                },
+                "standard_seconds": {
+                  "type": "number"
+                },
+                "standard_site_scoped": {
+                  "type": "boolean"
+                },
+                "tasks": {
+                  "type": "number"
+                },
+                "required_labour_hours": {
+                  "type": "number"
+                },
+                "required_average_heads": {
+                  "type": "number"
+                },
+                "known": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "process_type",
+                "standard_seconds",
+                "standard_site_scoped",
+                "tasks",
+                "required_labour_hours",
+                "required_average_heads",
+                "known"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "warehouse_id",
+          "site_id",
+          "location",
+          "window_start",
+          "window_end",
+          "path_id",
+          "assigned_demand",
+          "status",
+          "path_capacity",
+          "bottleneck_step",
+          "capacity_over_window",
+          "shortage",
+          "created_at",
+          "demand_source",
+          "bottleneck_constraint",
+          "warnings",
+          "inbound_appointments",
+          "inbound_labour_minutes",
+          "inbound_average_heads",
+          "inbound_standard_missing",
+          "labour_requirement"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Declare the labour a dock appointment costs at a site for a process path: minutes_per_appointment (required, positive) plus an optional minutes_per_asn per ASN the appointment covers. The inbound labour minutes are a planning standard owned by this context: without one, dock appointments are recorded but contribute NO demand and create_capacity_plan warns 'inbound standard missing' (no default number is ever guessed). Writes the standard; declaring an existing location/path_id replaces it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "the site code the standard applies to, e.g. SIM1; dock appointments are attributed to the site_id of their events, which is this site code"
+          },
+          "path_id": {
+            "type": "string",
+            "description": "the process path the standard prices, e.g. receive; the same id a capacity plan for that path uses"
+          },
+          "minutes_per_appointment": {
+            "type": "number",
+            "description": "fixed labour minutes of ONE dock appointment; must be positive"
+          },
+          "minutes_per_asn": {
+            "type": "number",
+            "description": "OPTIONAL extra labour minutes per ASN the appointment covers (the booked event carries no units, pallets or lines); omit or 0 to use only minutes_per_appointment; must not be negative"
+          }
+        },
+        "required": [
+          "location",
+          "path_id",
+          "minutes_per_appointment"
+        ],
+        "additionalProperties": false
+      },
+      "name": "declare_inbound_labour_standard",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "path_id": {
+            "type": "string"
+          },
+          "minutes_per_appointment": {
+            "type": "number"
+          },
+          "minutes_per_asn": {
+            "type": "number"
+          },
+          "created": {
+            "type": "boolean",
+            "description": "true when a new standard was declared, false when an existing one was replaced"
+          }
+        },
+        "required": [
+          "location",
+          "path_id",
+          "minutes_per_appointment",
+          "minutes_per_asn",
+          "created"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Declare the throughput of ONE station of a process at a site (e.g. 180 PACKAGE per 3600 s for PACK at SIM1). Station counts are tallied from facility-layout and carry no throughput of their own; count x this standard is composed with the step's other constraints (e.g. LABOR) when a path capacity or capacity plan is computed, and STATION can then be the binding constraint. Writes the standard; declaring an existing location/process_type replaces it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "the site (building) code the standard applies to, e.g. SIM1; equals the first dash-separated segment of the facility zone ids"
+          },
+          "process_type": {
+            "type": "string",
+            "description": "the process the stations perform, e.g. PACK; matches a facility work-center activity and a process path step"
+          },
+          "quantity": {
+            "type": "number",
+            "description": "the throughput of ONE station per period; must be positive"
+          },
+          "unit": {
+            "type": "string",
+            "description": "the process's natural unit: UNIT, PACKAGE or ORDER (LINE cannot be normalized and is rejected)"
+          },
+          "period_seconds": {
+            "type": "number",
+            "description": "the period the quantity is measured over, in seconds; must be positive (3600 = per hour)"
+          }
+        },
+        "required": [
+          "location",
+          "process_type",
+          "quantity",
+          "unit",
+          "period_seconds"
+        ],
+        "additionalProperties": false
+      },
+      "name": "declare_station_standard",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "process_type": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "period_seconds": {
+            "type": "number"
+          },
+          "created": {
+            "type": "boolean",
+            "description": "true when a new standard was declared, false when an existing one was replaced"
+          }
+        },
+        "required": [
+          "location",
+          "process_type",
+          "quantity",
+          "unit",
+          "period_seconds",
+          "created"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read a capacity plan by id: its status (DRAFT, PUBLISHED, or SUPERSEDED with superseded_by), path capacity, capacity over window, shortage, bottleneck step, the constraint type binding it (bottleneck_constraint) and any composition warnings. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the capacity plan's id, as returned by create_capacity_plan"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_capacity_plan",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "warehouse_id": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "window_start": {
+            "type": "string"
+          },
+          "window_end": {
+            "type": "string"
+          },
+          "path_id": {
+            "type": "string"
+          },
+          "assigned_demand": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "path_capacity": {
+            "type": "number"
+          },
+          "bottleneck_step": {
+            "type": "string"
+          },
+          "capacity_over_window": {
+            "type": "number"
+          },
+          "shortage": {
+            "type": "number"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "superseded_by": {
+            "type": "string"
+          },
+          "demand_source": {
+            "type": "string"
+          },
+          "forecast_path_id": {
+            "type": "string"
+          },
+          "scenario": {
+            "type": "string"
+          },
+          "bottleneck_constraint": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "inbound_appointments": {
+            "type": "integer"
+          },
+          "inbound_labour_minutes": {
+            "type": "number"
+          },
+          "inbound_average_heads": {
+            "type": "number"
+          },
+          "inbound_standard_missing": {
+            "type": "boolean"
+          },
+          "labour_requirement": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "process_type": {
+                  "type": "string"
+                },
+                "standard_seconds": {
+                  "type": "number"
+                },
+                "standard_site_scoped": {
+                  "type": "boolean"
+                },
+                "tasks": {
+                  "type": "number"
+                },
+                "required_labour_hours": {
+                  "type": "number"
+                },
+                "required_average_heads": {
+                  "type": "number"
+                },
+                "known": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "process_type",
+                "standard_seconds",
+                "standard_site_scoped",
+                "tasks",
+                "required_labour_hours",
+                "required_average_heads",
+                "known"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "warehouse_id",
+          "site_id",
+          "location",
+          "window_start",
+          "window_end",
+          "path_id",
+          "assigned_demand",
+          "status",
+          "path_capacity",
+          "bottleneck_step",
+          "capacity_over_window",
+          "shortage",
+          "created_at",
+          "demand_source",
+          "bottleneck_constraint",
+          "warnings",
+          "inbound_appointments",
+          "inbound_labour_minutes",
+          "inbound_average_heads",
+          "inbound_standard_missing",
+          "labour_requirement"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Compare a stored capacity plan with what the floor actually did: the TASKS completed for the plan's bottleneck step at its location over its window (fulfillment-execution TaskCompleted events, minute resolution) against the plan's ORDER/hour and capacity over the window. Advisory only: it never changes a planned capacity or the plan. The comparison needs tasks_per_order (tasks are not orders); without it comparable is false and the reason says so. has_data false means nothing was observed, not zero throughput. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the capacity plan's id, as returned by create_capacity_plan"
+          },
+          "tasks_per_order": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "OPTIONAL conversion factor from completed TASKS to ORDERS for the plan's bottleneck step (fulfillment-execution reports tasks, the plan is in orders); without it the observed side is returned and the comparison says it cannot be computed; must be positive"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_capacity_plan_variance",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "window_start": {
+            "type": "string"
+          },
+          "window_end": {
+            "type": "string"
+          },
+          "planned_orders_per_hour": {
+            "type": "number"
+          },
+          "planned_orders_over_window": {
+            "type": "number"
+          },
+          "observed": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "has_data": {
+                "type": "boolean"
+              },
+              "tasks": {
+                "type": "integer"
+              },
+              "tasks_per_hour": {
+                "type": "number"
+              },
+              "mean_task_seconds": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "as_of": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "source",
+              "has_data",
+              "tasks",
+              "tasks_per_hour",
+              "mean_task_seconds",
+              "as_of"
+            ],
+            "additionalProperties": false
+          },
+          "comparison": {
+            "type": "object",
+            "properties": {
+              "comparable": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "tasks_per_order": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "observed_orders": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "variance_orders": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "variance_percent": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "comparable",
+              "tasks_per_order",
+              "observed_orders",
+              "variance_orders",
+              "variance_percent"
+            ],
+            "additionalProperties": false
+          },
+          "advisory": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan_id",
+          "location",
+          "step",
+          "window_start",
+          "window_end",
+          "planned_orders_per_hour",
+          "planned_orders_over_window",
+          "observed",
+          "comparison",
+          "advisory"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read the effective capacity rate of a process step at a location for an exact window, the binding constraint and every registered constraint. Read-only; fails with process-capacity-not-found if nothing is registered for exactly that process/location/window.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "process_type": {
+            "type": "string",
+            "description": "the process step to read, e.g. PICK, REBIN, PACK"
+          },
+          "location": {
+            "type": "string",
+            "description": "the warehouse location, e.g. FC01"
+          },
+          "window_start": {
+            "type": "string",
+            "description": "window start, RFC3339 timestamp; must equal the registered window exactly"
+          },
+          "window_end": {
+            "type": "string",
+            "description": "window end, RFC3339 timestamp; must equal the registered window exactly"
+          }
+        },
+        "required": [
+          "process_type",
+          "location",
+          "window_start",
+          "window_end"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_effective_process_capacity",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "effective_rate": {
+            "type": "number"
+          },
+          "effective_unit": {
+            "type": "string"
+          },
+          "binding_constraint": {
+            "type": "string"
+          },
+          "constraints": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "constraint_type": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "period_seconds": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "constraint_type",
+                "quantity",
+                "unit",
+                "period_seconds"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "effective_rate",
+          "effective_unit",
+          "binding_constraint"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read the expected demand of a site over a window from the local read model fed by order-management's published order events (OrderAllocated, OrderPartiallyAllocated): orders = distinct orders whose promise cutoff falls in [window_start, window_end) (start inclusive, end exclusive), released_lines = lines their latest allocation pass released (NOT units: the events carry no quantities), source, and as_of = the time of the newest order event the site's model reflects (null when none). An order is attributed to the site its event names (site_id), or to the configured fallback site when it names none. Cancellations are not published on the integration topic and are not netted. orders 0 means no data, not zero demand. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "the site code the orders are attributed to, e.g. SIM1 (an order belongs to the site its event names, or to the configured fallback site when it names none)"
+          },
+          "window_start": {
+            "type": "string",
+            "description": "window start, RFC3339 timestamp; inclusive: an order promised exactly at window_start counts"
+          },
+          "window_end": {
+            "type": "string",
+            "description": "window end, RFC3339 timestamp; exclusive: an order promised exactly at window_end belongs to the next window; must be after window_start"
+          }
+        },
+        "required": [
+          "location",
+          "window_start",
+          "window_end"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_expected_demand",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "window_start": {
+            "type": "string"
+          },
+          "window_end": {
+            "type": "string"
+          },
+          "orders": {
+            "type": "integer"
+          },
+          "released_lines": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "as_of": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "location",
+          "window_start",
+          "window_end",
+          "orders",
+          "released_lines",
+          "source",
+          "as_of"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read the inbound demand of a site over a window from the local read model fed by dock-scheduling's DockAppointmentBooked / Rescheduled / Cancelled / NoShow events: appointments = BOOKED INBOUND dock appointments whose door window STARTS in [window_start, window_end) (start inclusive, end exclusive; a rescheduled one counts at its new window; a cancelled or no-show one never counts, whatever the arrival order), asns = ASNs they cover, labour_minutes = what the standard declared for path_id attributes to them (0 and standard_missing true when none is declared), average_heads = labour_minutes over the window length, and as_of = the time of the newest dock-appointment event the site's model reflects (null when none). Each appointment is attributed to the site_id of its events, so location is that site code. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "the site code the dock appointments are attributed to, e.g. SIM1"
+          },
+          "path_id": {
+            "type": "string",
+            "description": "the process path whose declared inbound standard prices the appointments, e.g. receive"
+          },
+          "window_start": {
+            "type": "string",
+            "description": "window start, RFC3339 timestamp; inclusive: an appointment whose door window starts exactly at window_start counts"
+          },
+          "window_end": {
+            "type": "string",
+            "description": "window end, RFC3339 timestamp; exclusive: an appointment starting exactly at window_end belongs to the next window; must be after window_start"
+          }
+        },
+        "required": [
+          "location",
+          "path_id",
+          "window_start",
+          "window_end"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_inbound_demand",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "path_id": {
+            "type": "string"
+          },
+          "window_start": {
+            "type": "string"
+          },
+          "window_end": {
+            "type": "string"
+          },
+          "appointments": {
+            "type": "integer"
+          },
+          "asns": {
+            "type": "integer"
+          },
+          "labour_minutes": {
+            "type": "number"
+          },
+          "average_heads": {
+            "type": "number"
+          },
+          "standard_declared": {
+            "type": "boolean"
+          },
+          "standard_missing": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "as_of": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "location",
+          "path_id",
+          "window_start",
+          "window_end",
+          "appointments",
+          "asns",
+          "labour_minutes",
+          "average_heads",
+          "standard_declared",
+          "standard_missing",
+          "source",
+          "as_of"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Compute a registered process path's end-to-end capacity at a location and window, normalized to ORDER per hour, and the bottleneck step. The window is matched by coverage: a registered constraint window applies when it covers the requested window (the newest window start wins per constraint type; other types still apply). Each step's capacity is the minimum of its covering registered constraints and a derived STATION constraint (stations tallied at the site x the declared station standard); step_breakdown reports each step's rate and binding constraint, warnings flags stations tallied without a declared standard. Every step needs a registered or derived capacity; units_per_order / packages_per_order convert UNIT and PACKAGE steps. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the registered process path's id"
+          },
+          "location": {
+            "type": "string",
+            "description": "the warehouse location every step's capacity is looked up under, e.g. FC01"
+          },
+          "window_start": {
+            "type": "string",
+            "description": "window start, RFC3339 timestamp; a registered capacity window applies to a step when it COVERS [window_start, window_end), not only when equal"
+          },
+          "window_end": {
+            "type": "string",
+            "description": "window end, RFC3339 timestamp; must be after window_start"
+          },
+          "units_per_order": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "workload conversion factor: UNIT per ORDER; required if any step is measured in UNIT"
+          },
+          "packages_per_order": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "workload conversion factor: PACKAGE per ORDER; required if any step is measured in PACKAGE"
+          }
+        },
+        "required": [
+          "id",
+          "location",
+          "window_start",
+          "window_end"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_process_path_capacity",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "normalized_rate": {
+            "type": "number"
+          },
+          "normalized_unit": {
+            "type": "string"
+          },
+          "bottleneck_step": {
+            "type": "string"
+          },
+          "step_breakdown": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "normalized_rate": {
+                  "type": "number"
+                },
+                "binding_constraint": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step",
+                "normalized_rate",
+                "binding_constraint"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "source",
+          "normalized_rate",
+          "normalized_unit",
+          "bottleneck_step",
+          "step_breakdown",
+          "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read the facility-layout read model of a site: storage positions per zone and location type, and work-center station counts per zone and activity. Positions are a count, not a throughput, and no consumed figure exists (stock is never read from inventory-storage). Empty lists when nothing is tallied. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "the site (building) code, e.g. SIM1; its zones are the facility zones whose id starts with SIM1-"
+          }
+        },
+        "required": [
+          "location"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_storage_capacity",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "storage_positions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "zone_id": {
+                  "type": "string"
+                },
+                "location_type": {
+                  "type": "string"
+                },
+                "positions": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "zone_id",
+                "location_type",
+                "positions"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "stations": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "zone_id": {
+                  "type": "string"
+                },
+                "activity": {
+                  "type": "string"
+                },
+                "stations": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "zone_id",
+                "activity",
+                "stations"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "location",
+          "storage_positions",
+          "stations"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List the declared station standards (throughput of one station per location and process type), optionally filtered by location. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "optional site code to filter by; omit to list every declared standard"
+          }
+        },
+        "additionalProperties": false
+      },
+      "name": "list_station_standards",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "standards": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "location": {
+                  "type": "string"
+                },
+                "process_type": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "period_seconds": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "location",
+                "process_type",
+                "quantity",
+                "unit",
+                "period_seconds"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "standards"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Publish a DRAFT capacity plan, making it PUBLISHED and queueing its CapacityPlanPublished (and shortage/bottleneck) events in the outbox. It supersedes the plan published before it for the same site, location, path and window: that older plan becomes SUPERSEDED (superseded_by: this plan) and its CapacityPlanSuperseded is queued first, in the same transaction. Irreversible and allowed once per plan: publishing again fails with capacity-plan-already-published, a SUPERSEDED plan with capacity-plan-superseded; a concurrent publish of the same window that wins twice fails with version-conflict (retry); an unknown id fails with capacity-plan-not-found.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the capacity plan's id, as returned by create_capacity_plan"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "name": "publish_capacity_plan",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "warehouse_id": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "window_start": {
+            "type": "string"
+          },
+          "window_end": {
+            "type": "string"
+          },
+          "path_id": {
+            "type": "string"
+          },
+          "assigned_demand": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "path_capacity": {
+            "type": "number"
+          },
+          "bottleneck_step": {
+            "type": "string"
+          },
+          "capacity_over_window": {
+            "type": "number"
+          },
+          "shortage": {
+            "type": "number"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "superseded_by": {
+            "type": "string"
+          },
+          "demand_source": {
+            "type": "string"
+          },
+          "forecast_path_id": {
+            "type": "string"
+          },
+          "scenario": {
+            "type": "string"
+          },
+          "bottleneck_constraint": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "inbound_appointments": {
+            "type": "integer"
+          },
+          "inbound_labour_minutes": {
+            "type": "number"
+          },
+          "inbound_average_heads": {
+            "type": "number"
+          },
+          "inbound_standard_missing": {
+            "type": "boolean"
+          },
+          "labour_requirement": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "process_type": {
+                  "type": "string"
+                },
+                "standard_seconds": {
+                  "type": "number"
+                },
+                "standard_site_scoped": {
+                  "type": "boolean"
+                },
+                "tasks": {
+                  "type": "number"
+                },
+                "required_labour_hours": {
+                  "type": "number"
+                },
+                "required_average_heads": {
+                  "type": "number"
+                },
+                "known": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "process_type",
+                "standard_seconds",
+                "standard_site_scoped",
+                "tasks",
+                "required_labour_hours",
+                "required_average_heads",
+                "known"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "warehouse_id",
+          "site_id",
+          "location",
+          "window_start",
+          "window_end",
+          "path_id",
+          "assigned_demand",
+          "status",
+          "path_capacity",
+          "bottleneck_step",
+          "capacity_over_window",
+          "shortage",
+          "created_at",
+          "demand_source",
+          "bottleneck_constraint",
+          "warnings",
+          "inbound_appointments",
+          "inbound_labour_minutes",
+          "inbound_average_heads",
+          "inbound_standard_missing",
+          "labour_requirement"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Register one capacity constraint (e.g. LABOR 4000 UNIT per hour) for a process step at a location over an exact time window, and return the resulting effective rate (the minimum across the step's constraints) and which constraint binds. Writes to the ProcessCapacity store; registering again adds another constraint of the same type to the same process/location/window.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "process_type": {
+            "type": "string",
+            "description": "the process step the constraint limits, e.g. PICK, REBIN, PACK"
+          },
+          "location": {
+            "type": "string",
+            "description": "the warehouse location the capacity applies to, e.g. FC01"
+          },
+          "window_start": {
+            "type": "string",
+            "description": "inclusive window start, RFC3339 timestamp, e.g. 2026-10-05T08:00:00Z"
+          },
+          "window_end": {
+            "type": "string",
+            "description": "exclusive window end, RFC3339 timestamp; must be after window_start"
+          },
+          "constraint_type": {
+            "type": "string",
+            "description": "the kind of constraint: LABOR, LOCATION, EQUIPMENT, STATION, CONVEYOR, BUFFER or REPLENISHMENT"
+          },
+          "quantity": {
+            "type": "number",
+            "description": "the constraint's capacity quantity per period; must not be negative"
+          },
+          "unit": {
+            "type": "string",
+            "description": "the capacity unit: UNIT, LINE, ORDER or PACKAGE; must match the unit of constraints already registered for this process/location/window"
+          },
+          "period_seconds": {
+            "type": "number",
+            "description": "the period the quantity is measured over, in seconds; must be positive (3600 = per hour)"
+          }
+        },
+        "required": [
+          "process_type",
+          "location",
+          "window_start",
+          "window_end",
+          "constraint_type",
+          "quantity",
+          "unit",
+          "period_seconds"
+        ],
+        "additionalProperties": false
+      },
+      "name": "register_process_capacity_constraint",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "effective_rate": {
+            "type": "number"
+          },
+          "effective_unit": {
+            "type": "string"
+          },
+          "binding_constraint": {
+            "type": "string"
+          },
+          "constraints": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "constraint_type": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "period_seconds": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "constraint_type",
+                "quantity",
+                "unit",
+                "period_seconds"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "effective_rate",
+          "effective_unit",
+          "binding_constraint"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "resources": [],
+  "resourceTemplates": [],
+  "prompts": []
+}

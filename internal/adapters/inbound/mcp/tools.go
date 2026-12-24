@@ -112,6 +112,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 			"and return the resulting effective rate (the minimum across the step's constraints) and which constraint binds. " +
 			"Writes to the ProcessCapacity store; registering again adds another constraint of the same type to the same process/location/window.",
 		Annotations: idempotent(false),
+		Meta:        authorityMeta(authorityL3),
 	}, d.registerProcessCapacityConstraint)
 
 	addTool(server, &mcp.Tool{
@@ -119,6 +120,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Description: "Read the effective capacity rate of a process step at a location for an exact window, the binding constraint and every registered constraint. " +
 			"Read-only; fails with process-capacity-not-found if nothing is registered for exactly that process/location/window.",
 		Annotations: readOnly,
+		Meta:        authorityMeta(authorityL1),
 	}, d.getEffectiveProcessCapacity)
 
 	addTool(server, &mcp.Tool{
@@ -128,6 +130,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 			"Each step's capacity is the minimum of its covering registered constraints and a derived STATION constraint (stations tallied at the site x the declared station standard); step_breakdown reports each step's rate and binding constraint, " +
 			"warnings flags stations tallied without a declared standard. Every step needs a registered or derived capacity; units_per_order / packages_per_order convert UNIT and PACKAGE steps. Read-only.",
 		Annotations: readOnly,
+		Meta:        authorityMeta(authorityL1),
 	}, d.getProcessPathCapacity)
 
 	addTool(server, &mcp.Tool{
@@ -138,6 +141,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 			"The window is matched by coverage: a registered constraint window applies to a step when it covers the plan window (newest window start wins per constraint type). " +
 			"Writes the plan and queues its integration events in the transactional outbox; each call creates a new plan.",
 		Annotations: idempotent(false),
+		Meta:        authorityMeta(authorityL3),
 	}, d.createCapacityPlan)
 
 	addTool(server, &mcp.Tool{
@@ -147,12 +151,14 @@ func (d Deps) registerTools(server *mcp.Server) {
 			"Irreversible and allowed once per plan: publishing again fails with capacity-plan-already-published, a SUPERSEDED plan with capacity-plan-superseded; " +
 			"a concurrent publish of the same window that wins twice fails with version-conflict (retry); an unknown id fails with capacity-plan-not-found.",
 		Annotations: idempotent(false),
+		Meta:        authorityMeta(authorityL3),
 	}, d.publishCapacityPlan)
 
 	addTool(server, &mcp.Tool{
 		Name:        "get_capacity_plan",
 		Description: "Read a capacity plan by id: its status (DRAFT, PUBLISHED, or SUPERSEDED with superseded_by), path capacity, capacity over window, shortage, bottleneck step, the constraint type binding it (bottleneck_constraint) and any composition warnings. Read-only.",
 		Annotations: readOnly,
+		Meta:        authorityMeta(authorityL1),
 	}, d.getCapacityPlan)
 
 	d.registerReadModelTools(server, idempotent, readOnly)
@@ -169,12 +175,14 @@ func (d Deps) registerReadModelTools(server *mcp.Server, idempotent func(bool) *
 			"count x this standard is composed with the step's other constraints (e.g. LABOR) when a path capacity or capacity plan is computed, and STATION can then be the binding constraint. " +
 			"Writes the standard; declaring an existing location/process_type replaces it.",
 		Annotations: idempotent(true),
+		Meta:        authorityMeta(authorityL3),
 	}, d.declareStationStandard)
 
 	addTool(server, &mcp.Tool{
 		Name:        "list_station_standards",
 		Description: "List the declared station standards (throughput of one station per location and process type), optionally filtered by location. Read-only.",
 		Annotations: readOnly,
+		Meta:        authorityMeta(authorityL1),
 	}, d.listStationStandards)
 
 	addTool(server, &mcp.Tool{
@@ -182,6 +190,7 @@ func (d Deps) registerReadModelTools(server *mcp.Server, idempotent func(bool) *
 		Description: "Read the facility-layout read model of a site: storage positions per zone and location type, and work-center station counts per zone and activity. " +
 			"Positions are a count, not a throughput, and no consumed figure exists (stock is never read from inventory-storage). Empty lists when nothing is tallied. Read-only.",
 		Annotations: readOnly,
+		Meta:        authorityMeta(authorityL1),
 	}, d.getStorageCapacity)
 
 	d.registerDemandTools(server, readOnly)
@@ -198,6 +207,7 @@ func (d Deps) registerDemandTools(server *mcp.Server, readOnly *mcp.ToolAnnotati
 			"source, and as_of = the time of the newest order event the site's model reflects (null when none). An order is attributed to the site its event names (site_id), or to the configured fallback site when it names none. " +
 			"Cancellations are not published on the integration topic and are not netted. orders 0 means no data, not zero demand. Read-only.",
 		Annotations: readOnly,
+		Meta:        authorityMeta(authorityL1),
 	}, d.getExpectedDemand)
 }
 

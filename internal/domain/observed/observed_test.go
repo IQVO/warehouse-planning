@@ -180,3 +180,19 @@ func TestCompareRejectsABadTasksPerOrderEvenWithoutData(t *testing.T) {
 		}
 	}
 }
+
+// A factor below about 1e-300 turns the observed tasks into +Inf orders, and a
+// planned figure that tiny turns the percentage into +Inf: neither can be
+// serialised, so both are refused (PBT.md O1, fixed).
+func TestCompareRefusesANonFiniteVariance(t *testing.T) {
+	if _, err := observed.Compare(10, time.Hour, observed.Throughput{Tasks: 10}, f64(1e-320)); !errors.Is(err, observed.ErrRateNotFinite) {
+		t.Errorf("tiny tasks_per_order: err = %v, want ErrRateNotFinite", err)
+	}
+	if _, err := observed.Compare(1e-320, time.Hour, observed.Throughput{Tasks: 10}, f64(1)); !errors.Is(err, observed.ErrRateNotFinite) {
+		t.Errorf("tiny plan: err = %v, want ErrRateNotFinite", err)
+	}
+	// Without data nothing is divided: the factor is still only validated.
+	if _, err := observed.Compare(10, time.Hour, observed.Throughput{}, f64(1e-320)); err != nil {
+		t.Errorf("no data: err = %v, want nil", err)
+	}
+}

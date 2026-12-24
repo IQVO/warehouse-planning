@@ -194,6 +194,7 @@ Confirmed 2026-10-03 against each producer's own `apis/asyncapi.yaml` on
 | `com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned` | `warehouse.facility.events` | facility-layout | `locationCode` -> decrements the same tally |
 | `com.warehouse.wes.order-management.order.OrderAllocated` | `warehouse.order-management.events` | order-management | `order_id` (= `subject`), `promise_date`, `len(lines)` -> upserts ONE row per order id in the expected-demand read model (`order_demand`), site = the event's optional `site_id`, else the fallback `DEMAND_SITE_ID` (ADR 0021), last writer wins on the CloudEvents `time`. Consumer group env `DEMAND_CONSUMER_GROUP` (REQUIRED, no default; the consumer is always on, docs/adr/0004 + ADR 0016) |
 | `com.warehouse.wes.order-management.order.OrderPartiallyAllocated` | `warehouse.order-management.events` | order-management | same payload shape and effect as `OrderAllocated` |
+| `com.warehouse.wes.fulfillment-execution.task.TaskCompleted` | `warehouse.fulfillment.events` | fulfillment-execution | `task_id` (= `subject`), `task_type`, optional `duration_seconds`, optional `site_id` (its ADR 0070), CloudEvents `time` -> adds ONE completion to the `observed_capacity` minute bucket of (site, upper-cased `task_type`); site = the event's `site_id` (surrounding space trimmed), else the fallback `DEMAND_SITE_ID` when it is absent or blank (ADR 0028, superseding ADR 0017 decision 3; rows written before stay under the old site, no backfill). Claim = the CloudEvents `id` (`observed-capacity-consumer`). Group env `OBSERVED_CAPACITY_CONSUMER_GROUP` (REQUIRED) |
 
 `OrderRepromised` (same topic: cpt ids only, no new cutoff instant), the
 analytics-topic-only types (`OrderCancelled`, `OrderReceived`, ...) and every
@@ -234,6 +235,25 @@ and the ONLY source (stage 3 dropped the local table and declaration code); ever
 REMOVED (one release of `410 process-path-moved` shipped in v2.0.4; POST now answers 405) and the
 `register_process_path` MCP tool is gone: declare flows on process-path-management's
 `PUT /process-flows/{flowId}`.
+
+| type (scheduled shifts, ADR 0029) | topic | producer | fields used |
+| --- | --- | --- | --- |
+| `com.warehouse.wms.workforce-scheduling.shift.ShiftScheduled` | `warehouse.workforce-scheduling.events` | workforce-scheduling (its ADR 0005, 0009) | `scheduled_shift_id`, `site`, `shift_date`, `shift_code`, `starts_at`, `ends_at`, `version` -> one row in `scheduled_shifts` |
+| `...shift.ShiftCancelled` | same | same | `scheduled_shift_id`, `site`, `shift_date`, `shift_code`, `reason_code`, `version`: no window; a tombstone when no schedule was seen |
+
+`ScheduledShiftConsumer` (group `SCHEDULED_SHIFT_CONSUMER_GROUP`, required; processed-event consumer
+`scheduled-shift-consumer`) claims and applies in ONE unit of work, and only when `version` is HIGHER than the
+stored one (equal or lower is a no-op; a cancel that arrives first is a tombstone that refuses every lower or
+equal schedule). It dead-letters a deterministic failure (not CloudEvents, no id/site/code/time, a bad date,
+version or instant, a window that does not end after it starts) to `warehouse.workforce-scheduling.events.dlq`,
+counts `warehouse_planning.scheduled_shifts.messages`
+(`applied|duplicate|stale|tombstoned|poison`), and ignores every other type on the topic (the associate
+`Qualification*` events and the work rule event `work-rule-policy.WorkRulePolicyChanged`). The type tier is `wms` (workforce-scheduling), not `wes`. The producer's AsyncAPI is
+AsyncAPI 3.0 and pinned verbatim (`testdata/workforce-scheduling.asyncapi.yaml`); its channel is read by
+`address`. A labour plan that names a `scheduled_shift_id` fills an omitted `shift_start`/`hours` from the copy
+(`CommitLabourPlan`, ADR 0029) and the labor consumer prefers the shift's window to the event time
+(`ScheduledShiftWindow`). `LabourPlanCommitted` carries the optional, additive `scheduled_shift_id`.
+`cmd/mcp` and `cmd/a2a` never start the consumer.
 
 ### Keying decisions
 
@@ -375,4 +395,5 @@ the variable:
 | Labor capacity (`warehouse.workforce.events`) | `LABOR_CAPACITY_CONSUMER_GROUP` |
 | Storage capacity (`warehouse.facility.events`) | `STORAGE_CAPACITY_CONSUMER_GROUP` |
 | Order demand (`warehouse.order-management.events`) | `DEMAND_CONSUMER_GROUP` (+ `DEMAND_SITE_ID`) |
+| Observed capacity (`warehouse.fulfillment.events`) | `OBSERVED_CAPACITY_CONSUMER_GROUP` (+ `DEMAND_SITE_ID` as the fallback site, ADR 0028) |
 | Analytics projector (`cmd/planning-projector`) | `ANALYTICS_CONSUMER_GROUP` |

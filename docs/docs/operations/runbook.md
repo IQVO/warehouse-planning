@@ -14,19 +14,19 @@ symptoms and fixes see [Troubleshooting](/docs/operations/troubleshooting).
 
 ## Deployment
 
-One image (`warehouse/warehouse-planning` in kind, `ghcr.io/iqvo/warehouse-planning`
+One image (`warehouse/warehouse-planning` in k3s, `ghcr.io/iqvo/warehouse-planning`
 when released) contains all four binaries at `/app/<name>`. The OLTP
 migrations are at `/app/migrations` and the analytical ones at
 `/app/analytics/migrations`. The default `ENTRYPOINT` is `./api`, and the other
 components override `command`. The Helm chart is `warehouse-planning`
 (`charts/warehouse-planning`). The `release` job in `.github/workflows/ci.yml`
-packages it to `oci://ghcr.io/iqvo` on every merge to `main`. In the kind
+packages it to `oci://ghcr.io/iqvo` on every merge to `main`. In the k3s
 cluster, ArgoCD installs it from this repo's `develop` branch with the values in
 `warehouse-infra`'s `helm-values/warehouse-planning.yaml`.
 
 ### Workloads per component
 
-`<fullname>` is the chart's full name. In the kind cluster that is
+`<fullname>` is the chart's full name. In the k3s cluster that is
 `warehouse-planning`, because the release name equals the chart name.
 
 | Component (`app.kubernetes.io/component`) | Deployment | Binary | Enabled by | Container port | Service |
@@ -38,7 +38,7 @@ cluster, ArgoCD installs it from this repo's `develop` branch with the values in
 | `analytics-reports` | `<fullname>-reports` | `/app/planning-reports` | `analytics.enabled` | `http` 8092 | `<fullname>-reports`, ClusterIP, port 80 to `http` |
 | `frontend` | `<fullname>-frontend` | nginx serving `web/` (`capacity_mfe`) | `frontend.enabled` (default `false`) | 8080 | `<fullname>-frontend`, port 80 |
 
-In the kind cluster, `warehouse-infra` turns on `kafka`, `demand` and
+In the k3s cluster, `warehouse-infra` turns on `kafka`, `demand` and
 `analytics` (in `helm-values/warehouse-planning.yaml`), the frontend (in
 `terraform/services.tf` and `frontends.tf`) and the MCP server (in
 `terraform/mcp.tf`). The edge routes are:
@@ -116,7 +116,7 @@ separate Job or init container runs them.
 | OLTP (one per context, e.g. `warehouse_planning`) | `cmd/api` **and** `cmd/mcp`, each on start. The advisory lock makes concurrent starts safe. | `MIGRATIONS_PATH` (`/app/migrations`) | `MIGRATIONS_DATABASE_URL`, falling back to `DATABASE_URL` |
 | Analytical (`warehouse_planning_analytics`) | `cmd/planning-projector` on start | `ANALYTICS_MIGRATIONS_PATH` (`/app/analytics/migrations`) | `ANALYTICS_DATABASE_URL` |
 
-In the kind cluster, `DATABASE_URL` points at PgBouncer in transaction-pooling
+In the k3s cluster, `DATABASE_URL` points at PgBouncer in transaction-pooling
 mode, which cannot hold golang-migrate's session-scoped `pg_advisory_lock`. The
 `<svc>-db` Secret therefore also carries a direct `MIGRATIONS_DATABASE_URL`,
 and the chart mounts it with `optional: true`. Where the Secret has no such key,
@@ -220,6 +220,7 @@ A re-armed row is a late delivery under its original CloudEvents `id`.
 - **Dock-appointment and task-completion consumers (`cmd/api`, [ADR 0017](/docs/adr/0017-inbound-labour-demand-and-observed-capacity-feedback))**: a deterministic failure (not CloudEvents 1.0, malformed `data`, a blank id, a `subject` that is not the appointment or task id, a window whose end is not after its start, no ASN on an INBOUND booking, an unknown direction, no `version`, no event time, no `task_type`) is published at once to `warehouse.dock-scheduling.events.dlq` / `warehouse.fulfillment.events.dlq` and committed past; a transient failure is retried 5 times first. Other types on those shared topics are ignored.
 - **Labour-standard consumer (`cmd/api`, [ADR 0022](/docs/adr/0022-labour-standards-from-labor-performance))**: a deterministic failure (not CloudEvents 1.0, malformed `data`, no `standard_id`, `task_type`, `effective_from` or event time, `expected_seconds <= 0`, a negative `travel_component_seconds`, an unknown `handling_unit`) is published at once to `warehouse.labor-performance.events.dlq`; a transient one is retried as below. Every other type on the topic (`TaskPerformanceRecorded`, ...) is ignored.
 - **Process-flow consumer (`cmd/api`, [ADR 0025](/docs/adr/0025-process-flows-from-process-path-management))**: a deterministic failure (not CloudEvents 1.0, malformed `data`, an unknown `process_type`, no stages, a bad `status` or `version`) is dead-lettered at once to `warehouse.process-path-management.events.dlq` and never retried; every other type on the topic is ignored (acknowledged).
+- **Scheduled-shift consumer (`cmd/api`, [ADR 0029](/docs/adr/0029-the-scheduled-shift-owns-the-shift-window))**: a deterministic failure (not CloudEvents 1.0, malformed `data`, no `scheduled_shift_id`, `site`, `shift_code` or event time, a `shift_date` that is not a date, a `version` below 1, an instant that is not RFC 3339, a window that does not end after it starts) is dead-lettered at once to `warehouse.workforce-scheduling.events.dlq` and never retried; a transient failure is retried up to five times and then dead-lettered too, which leaves the copy behind on that shift (a `PUT /labour-plans/...` naming it answers the retryable 422 `scheduled-shift-unknown`). Replaying it later is safe: the claim is rolled back on failure and the version guard makes order irrelevant. Alert on that DLQ having messages. The topic must be created (8 partitions) before the first start; every other type on it (the associate `Qualification*` events) is ignored.
 - **The other domain consumers (`cmd/api`)**: deterministic problems are logged and skipped, never dead-lettered: not a CloudEvent, an unknown type, a malformed payload, missing fields, or a domain-validation rejection. A transient failure (database begin, claim, upsert or commit) is retried on the same message up to 5 times with backoff, then published to `<topic>.dlq` with the headers `x-dlq-source-topic`, `x-dlq-source-partition`, `x-dlq-source-offset`, `x-dlq-error` and `x-dlq-failed-at`, and committed past. The DLQ publish itself is retried until it succeeds.
 - **Projector**: a known type with an unusable payload, or a deterministic store rejection, is dead-lettered at once to `warehouse.warehouse-planning.analytics.dlq` with `x-dlq-source-topic`, `x-dlq-error` and `x-dlq-failed-at`. A transient failure is retried **forever** and never dead-lettered ([ADR 0005](/docs/adr/0005-analytics-read-side)). A non-CloudEvents message is skipped, with a WARN at most once a minute.
 
@@ -228,8 +229,14 @@ Nothing in this repo consumes or replays a DLQ topic. See
 
 ## Housekeeping
 
-There is **no sweeper or retention job** in this service. The following tables
-only grow:
+The idempotency-key retention is the one sweeper this service runs: an
+always-on worker in `cmd/api` purges `idempotency_keys` rows past the 24h
+window (`ports.IdempotencyRetention`) — at start, then hourly, in bounded
+batches of 1000, `FOR UPDATE SKIP LOCKED`, so it never deletes a row a
+request holds nor waits on one ([ADR 0026
+addendum](/docs/adr/0026-idempotency-replay-classes)). A failed pass logs
+`idempotency purge failed` and is retried at the next tick; a dead purge
+worker exits the pod. The following tables still only grow:
 
 - `outbox_events`: published rows keep `published_at` set and are never deleted;
 - `processed_events` and `analytics_processed_events`: one row per consumed event, forever;
@@ -239,9 +246,9 @@ only grow:
 
 None of these sizes is a correctness problem: every read is indexed, and the
 relay only scans `published_at IS NULL` through a partial index. Pruning
-published outbox rows or old idempotency claims is a manual, out-of-band
-operation. If you delete a `processed_events` row for an event that is later
-redelivered, that event is applied again.
+published outbox rows is a manual, out-of-band operation. If you delete a
+`processed_events` row for an event that is later redelivered, that event is
+applied again.
 
 ## Scaling
 
