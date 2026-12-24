@@ -5,10 +5,12 @@ package kafka
 // (warehouse.workforce-scheduling.events, workforce-scheduling's INTEGRATION
 // topic, wired in NewScheduledShiftConsumer) and dispatches on the full
 // CloudEvents types typeShiftScheduled and typeShiftCancelled; the associate
-// events on the same topic (QualificationGranted, QualificationRevoked) and the
+// events on the same topic (QualificationGranted, QualificationRevoked), the
 // work rule event (work-rule-policy.WorkRulePolicyChanged, workforce-scheduling's
-// ADR 0012, aimed at workforce-management) are ignored. The contract is the
-// PINNED copy of workforce-scheduling's own
+// ADR 0012, aimed at workforce-management) and the roster events
+// (schedule.SchedulePublished, schedule.AssociateScheduled,
+// schedule.AssociateUnscheduled, workforce-scheduling's ADR 0013) are ignored.
+// The contract is the PINNED copy of workforce-scheduling's own
 // apis/asyncapi.yaml (testdata/workforce-scheduling.asyncapi.yaml, registered
 // in contracts/pinned.json; the pinned-contracts CI job fails when the copy
 // drifts from IQVO/workforce-scheduling@develop). Unlike the other pins this
@@ -32,7 +34,22 @@ const (
 	qualificationGrant  = "QualificationGranted"
 	qualificationRevoke = "QualificationRevoked"
 	workRulePolicyMsg   = "WorkRulePolicyChanged"
+	schedulePublished   = "SchedulePublished"
+	associateScheduled  = "AssociateScheduled"
+	associateUnsched    = "AssociateUnscheduled"
 )
+
+// workforceSchedulingIgnoredTypes are the types documented on the pinned
+// channel that ScheduledShiftConsumer deliberately does not consume: every
+// other documented type must be one of the two it dispatches on.
+var workforceSchedulingIgnoredTypes = []string{
+	"com.warehouse.wms.workforce-scheduling.associate.QualificationGranted",
+	"com.warehouse.wms.workforce-scheduling.associate.QualificationRevoked",
+	"com.warehouse.wms.workforce-scheduling.work-rule-policy.WorkRulePolicyChanged",
+	"com.warehouse.wms.workforce-scheduling.schedule.SchedulePublished",
+	"com.warehouse.wms.workforce-scheduling.schedule.AssociateScheduled",
+	"com.warehouse.wms.workforce-scheduling.schedule.AssociateUnscheduled",
+}
 
 // newShiftContractHarness wires the REAL ScheduledShiftConsumer over the memory
 // repositories (the same shape the external unit tests use).
@@ -55,7 +72,7 @@ func workforceSchedulingExamples(t *testing.T, message string) []pinnedExample {
 
 // E1: the topic this repo's reader subscribes to is documented by the
 // producer's pinned spec, and the channel documents the two types HandleMessage
-// acts on. The associate types and the work rule type stay
+// acts on. The associate types, the work rule type and the roster types stay
 // documented-but-not-routed on the same channel.
 func TestPinnedAsyncAPICoversSubscriptions_WorkforceScheduling(t *testing.T) {
 	doc := loadPinnedAsyncAPI(t, pinnedSchedulingSpec)
@@ -71,14 +88,75 @@ func TestPinnedAsyncAPICoversSubscriptions_WorkforceScheduling(t *testing.T) {
 			t.Errorf("pinned workforce-scheduling spec does not document %s on %s (documented: %v)", want, WorkforceSchedulingTopic, documented)
 		}
 	}
-	for _, ignored := range []string{
-		"com.warehouse.wms.workforce-scheduling.associate.QualificationGranted",
-		"com.warehouse.wms.workforce-scheduling.associate.QualificationRevoked",
-		"com.warehouse.wms.workforce-scheduling.work-rule-policy.WorkRulePolicyChanged",
-	} {
+	for _, ignored := range workforceSchedulingIgnoredTypes {
 		if !documented[ignored] {
 			t.Errorf("pinned spec no longer documents %s on %s; revisit the ignore list", ignored, WorkforceSchedulingTopic)
 		}
+	}
+}
+
+// Channel guard: every message the pinned channel documents is either consumed
+// by ScheduledShiftConsumer or named above as deliberately ignored, so a type
+// the producer adds to the shared topic fails here until someone decides which
+// of the two it is.
+func TestPinnedChannelEveryMessageConsumedOrIgnored_WorkforceScheduling(t *testing.T) {
+	doc := loadPinnedAsyncAPI(t, pinnedSchedulingSpec)
+	known := map[string]string{
+		typeShiftScheduled: "consumed",
+		typeShiftCancelled: "consumed",
+	}
+	for _, ignored := range workforceSchedulingIgnoredTypes {
+		known[ignored] = "ignored"
+	}
+	documented := map[string]bool{}
+	for _, name := range doc.channelMessageRefsV3(t, WorkforceSchedulingTopic) {
+		typ := doc.documentedConst(t, doc.message(t, name), "type")
+		documented[typ] = true
+		if _, ok := known[typ]; !ok {
+			t.Errorf("%s (%s) is documented on %s but is neither consumed nor named as deliberately ignored", name, typ, WorkforceSchedulingTopic)
+		}
+	}
+	for typ, how := range known {
+		if !documented[typ] {
+			t.Errorf("%s type %s is no longer documented on %s", how, typ, WorkforceSchedulingTopic)
+		}
+	}
+}
+
+// The roster events (ADR 0013 of the producer) share the topic and are not
+// consumed here: the producer's own examples go through the REAL consumer and
+// are skipped, without an error and with nothing stored, each one on a fresh
+// consumer and once more after a shift was stored.
+func TestRosterEventsIgnored_WorkforceScheduling(t *testing.T) {
+	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched} {
+		examples := workforceSchedulingExamples(t, message)
+		if len(examples) == 0 {
+			t.Fatalf("pinned spec carries no example for %s", message)
+		}
+		for _, ex := range examples {
+			t.Run(message+"/"+ex.Name, func(t *testing.T) { assertRosterEventSkipped(t, ex) })
+		}
+	}
+}
+
+func assertRosterEventSkipped(t *testing.T, ex pinnedExample) {
+	t.Helper()
+	ctx := context.Background()
+	consumer, repo := newShiftContractHarness()
+	if err := consumer.HandleMessage(ctx, goldenJSON(t, ex.Payload)); err != nil {
+		t.Fatalf("must be skipped, not an error: %v", err)
+	}
+	if repo.Len() != 0 {
+		t.Fatalf("a roster event stored %d shifts, want 0", repo.Len())
+	}
+	golden := workforceSchedulingExamples(t, shiftScheduledMsg)[0].Payload
+	for _, payload := range []map[string]any{golden, ex.Payload} {
+		if err := consumer.HandleMessage(ctx, goldenJSON(t, payload)); err != nil {
+			t.Fatalf("handle: %v", err)
+		}
+	}
+	if repo.Len() != 1 {
+		t.Errorf("%d shifts after a roster event, want the 1 shift stored", repo.Len())
 	}
 }
 
@@ -144,8 +222,8 @@ func TestCloudEventsEnvelopeInvariants_WorkforceScheduling(t *testing.T) {
 }
 
 // E4: unknown ADDITIVE data attributes must not fail decode or handling; the
-// producer's own QualificationGranted and WorkRulePolicyChanged examples on the
-// shared topic are silently skipped; a non-CloudEvents message is poison; a
+// producer's own QualificationGranted, QualificationRevoked and
+// WorkRulePolicyChanged examples on the shared topic are silently skipped; a non-CloudEvents message is poison; a
 // cancel carries no window.
 func TestUnknownAttributesTolerated_WorkforceScheduling(t *testing.T) {
 	golden := workforceSchedulingExamples(t, shiftScheduledMsg)[0].Payload

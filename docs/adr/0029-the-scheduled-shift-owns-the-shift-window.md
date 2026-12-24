@@ -179,8 +179,11 @@ because the gate compares a pin with the producer's develop and a producer canno
 merges), with the producer's own examples. The producer's AsyncAPI is pinned verbatim in
 `contracts/pinned.json` (`internal/adapters/inbound/kafka/testdata/workforce-scheduling.asyncapi.yaml`, AsyncAPI
 3.0: its channel is found by `address`; refreshed from its develop after it added the `WorkRulePolicyChanged` work
-rule event, which this consumer does not consume and ignores like the associate `Qualification*` events, pinned by
-the producer's own examples); its examples are the golden fixtures of the consumer contract tests and
+rule event and the roster events `schedule.SchedulePublished`, `schedule.AssociateScheduled` and
+`schedule.AssociateUnscheduled` (its ADR 0013, keyed `<site>/<from>/<to>[/<associate_id>]`), which this consumer
+does not consume and ignores like the associate `Qualification*` events, pinned by the producer's own examples
+through the real consumer; a channel guard test fails when a type documented on the channel is neither consumed
+nor named as deliberately ignored); its examples are the golden fixtures of the consumer contract tests and
 of the integration test on real Kafka.
 
 ### 8. The labor consumer: which code paths changed
