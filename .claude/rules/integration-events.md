@@ -248,7 +248,7 @@ equal schedule). It dead-letters a deterministic failure (not CloudEvents, no id
 version or instant, a window that does not end after it starts) to `warehouse.workforce-scheduling.events.dlq`,
 counts `warehouse_planning.scheduled_shifts.messages`
 (`applied|duplicate|stale|tombstoned|poison`), and ignores every other type on the topic (the associate
-`Qualification*` events). The type tier is `wms` (workforce-scheduling), not `wes`. The producer's AsyncAPI is
+`Qualification*` events and the work rule event `work-rule-policy.WorkRulePolicyChanged`). The type tier is `wms` (workforce-scheduling), not `wes`. The producer's AsyncAPI is
 AsyncAPI 3.0 and pinned verbatim (`testdata/workforce-scheduling.asyncapi.yaml`); its channel is read by
 `address`. A labour plan that names a `scheduled_shift_id` fills an omitted `shift_start`/`hours` from the copy
 (`CommitLabourPlan`, ADR 0029) and the labor consumer prefers the shift's window to the event time

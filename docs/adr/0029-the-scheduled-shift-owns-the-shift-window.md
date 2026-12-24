@@ -173,12 +173,14 @@ the plan names a shift (`caller` or `scheduled-shift`); a plan that names none a
 is needed (the type's version policy, ADR 0006: only a breaking payload change is a new type). It is the same
 payload on the integration and the analytics topic. workforce-scheduling consumes this event next; the plan's
 `window_source` is not published (a consumer needs the shift key, and the window itself is already in
-`shift_start` and `hours`). The consumed channel is documented in `apis/asyncapi.yaml` (its self-pin under
-`testdata/` is refreshed by the pinned-contracts refresh once this change is on develop, because
-the gate compares a pin with the producer's develop and a producer cannot equal itself before it
+`shift_start` and `hours`). The consumed channel is documented in `apis/asyncapi.yaml`, and its self-pin under `testdata/` is a verbatim copy of that file as it stands on develop
+(`internal/adapters/inbound/kafka/testdata/warehouse-planning.asyncapi.yaml`, refreshed once this change merged,
+because the gate compares a pin with the producer's develop and a producer cannot equal itself before it
 merges), with the producer's own examples. The producer's AsyncAPI is pinned verbatim in
 `contracts/pinned.json` (`internal/adapters/inbound/kafka/testdata/workforce-scheduling.asyncapi.yaml`, AsyncAPI
-3.0: its channel is found by `address`); its examples are the golden fixtures of the consumer contract tests and
+3.0: its channel is found by `address`; refreshed from its develop after it added the `WorkRulePolicyChanged` work
+rule event, which this consumer does not consume and ignores like the associate `Qualification*` events, pinned by
+the producer's own examples); its examples are the golden fixtures of the consumer contract tests and
 of the integration test on real Kafka.
 
 ### 8. The labor consumer: which code paths changed

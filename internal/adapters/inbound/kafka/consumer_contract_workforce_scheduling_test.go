@@ -5,8 +5,10 @@ package kafka
 // (warehouse.workforce-scheduling.events, workforce-scheduling's INTEGRATION
 // topic, wired in NewScheduledShiftConsumer) and dispatches on the full
 // CloudEvents types typeShiftScheduled and typeShiftCancelled; the associate
-// events on the same topic (QualificationGranted, QualificationRevoked) are
-// ignored. The contract is the PINNED copy of workforce-scheduling's own
+// events on the same topic (QualificationGranted, QualificationRevoked) and the
+// work rule event (work-rule-policy.WorkRulePolicyChanged, workforce-scheduling's
+// ADR 0012, aimed at workforce-management) are ignored. The contract is the
+// PINNED copy of workforce-scheduling's own
 // apis/asyncapi.yaml (testdata/workforce-scheduling.asyncapi.yaml, registered
 // in contracts/pinned.json; the pinned-contracts CI job fails when the copy
 // drifts from IQVO/workforce-scheduling@develop). Unlike the other pins this
@@ -29,6 +31,7 @@ const (
 	shiftCancelledMsg   = "ShiftCancelled"
 	qualificationGrant  = "QualificationGranted"
 	qualificationRevoke = "QualificationRevoked"
+	workRulePolicyMsg   = "WorkRulePolicyChanged"
 )
 
 // newShiftContractHarness wires the REAL ScheduledShiftConsumer over the memory
@@ -52,8 +55,8 @@ func workforceSchedulingExamples(t *testing.T, message string) []pinnedExample {
 
 // E1: the topic this repo's reader subscribes to is documented by the
 // producer's pinned spec, and the channel documents the two types HandleMessage
-// acts on. The associate types stay documented-but-not-routed on the same
-// channel.
+// acts on. The associate types and the work rule type stay
+// documented-but-not-routed on the same channel.
 func TestPinnedAsyncAPICoversSubscriptions_WorkforceScheduling(t *testing.T) {
 	doc := loadPinnedAsyncAPI(t, pinnedSchedulingSpec)
 	if doc.AsyncAPI != "3.0.0" {
@@ -71,6 +74,7 @@ func TestPinnedAsyncAPICoversSubscriptions_WorkforceScheduling(t *testing.T) {
 	for _, ignored := range []string{
 		"com.warehouse.wms.workforce-scheduling.associate.QualificationGranted",
 		"com.warehouse.wms.workforce-scheduling.associate.QualificationRevoked",
+		"com.warehouse.wms.workforce-scheduling.work-rule-policy.WorkRulePolicyChanged",
 	} {
 		if !documented[ignored] {
 			t.Errorf("pinned spec no longer documents %s on %s; revisit the ignore list", ignored, WorkforceSchedulingTopic)
@@ -140,8 +144,9 @@ func TestCloudEventsEnvelopeInvariants_WorkforceScheduling(t *testing.T) {
 }
 
 // E4: unknown ADDITIVE data attributes must not fail decode or handling; the
-// producer's own QualificationGranted example on the shared topic is silently
-// skipped; a non-CloudEvents message is poison; a cancel carries no window.
+// producer's own QualificationGranted and WorkRulePolicyChanged examples on the
+// shared topic are silently skipped; a non-CloudEvents message is poison; a
+// cancel carries no window.
 func TestUnknownAttributesTolerated_WorkforceScheduling(t *testing.T) {
 	golden := workforceSchedulingExamples(t, shiftScheduledMsg)[0].Payload
 	ctx := context.Background()
@@ -155,7 +160,7 @@ func TestUnknownAttributesTolerated_WorkforceScheduling(t *testing.T) {
 	if repo.Len() != 1 {
 		t.Fatalf("shift with unknown additive attributes stored %d shifts, want 1", repo.Len())
 	}
-	for _, message := range []string{qualificationGrant, qualificationRevoke} {
+	for _, message := range []string{qualificationGrant, qualificationRevoke, workRulePolicyMsg} {
 		for _, ex := range workforceSchedulingExamples(t, message) {
 			if err := consumer.HandleMessage(ctx, goldenJSON(t, ex.Payload)); err != nil {
 				t.Fatalf("%s/%s must be skipped, not an error: %v", message, ex.Name, err)
