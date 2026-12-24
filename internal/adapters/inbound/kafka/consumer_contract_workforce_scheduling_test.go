@@ -9,7 +9,8 @@ package kafka
 // work rule event (work-rule-policy.WorkRulePolicyChanged, workforce-scheduling's
 // ADR 0012, aimed at workforce-management) and the roster events
 // (schedule.SchedulePublished, schedule.AssociateScheduled,
-// schedule.AssociateUnscheduled, workforce-scheduling's ADR 0013) are ignored.
+// schedule.AssociateUnscheduled, workforce-scheduling's ADR 0013) and the
+// coverage event (coverage.CoverageGapDetected, its ADR 0014) are ignored.
 // The contract is the PINNED copy of workforce-scheduling's own
 // apis/asyncapi.yaml (testdata/workforce-scheduling.asyncapi.yaml, registered
 // in contracts/pinned.json; the pinned-contracts CI job fails when the copy
@@ -37,6 +38,7 @@ const (
 	schedulePublished   = "SchedulePublished"
 	associateScheduled  = "AssociateScheduled"
 	associateUnsched    = "AssociateUnscheduled"
+	coverageGapDetected = "CoverageGapDetected"
 )
 
 // workforceSchedulingIgnoredTypes are the types documented on the pinned
@@ -49,6 +51,7 @@ var workforceSchedulingIgnoredTypes = []string{
 	"com.warehouse.wms.workforce-scheduling.schedule.SchedulePublished",
 	"com.warehouse.wms.workforce-scheduling.schedule.AssociateScheduled",
 	"com.warehouse.wms.workforce-scheduling.schedule.AssociateUnscheduled",
+	"com.warehouse.wms.workforce-scheduling.coverage.CoverageGapDetected",
 }
 
 // newShiftContractHarness wires the REAL ScheduledShiftConsumer over the memory
@@ -128,7 +131,7 @@ func TestPinnedChannelEveryMessageConsumedOrIgnored_WorkforceScheduling(t *testi
 // are skipped, without an error and with nothing stored, each one on a fresh
 // consumer and once more after a shift was stored.
 func TestRosterEventsIgnored_WorkforceScheduling(t *testing.T) {
-	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched} {
+	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected} {
 		examples := workforceSchedulingExamples(t, message)
 		if len(examples) == 0 {
 			t.Fatalf("pinned spec carries no example for %s", message)
