@@ -8,7 +8,10 @@ station, conveyor and buffer constraints?* It owns the `ProcessCapacity` and
 `CapacityPlan` aggregates, station-capacity composition and window coverage,
 and the requirement side: the `WorkloadForecast` and `LabourPlan` aggregates
 (ADR 0023; REST only, no MCP tool or A2A skill, decision 7) and a local copy
-of labor-performance's labour standards (ADR 0022).
+of labor-performance's labour standards (ADR 0022). A `LabourPlan` may name a
+`scheduled_shift_id` and omit its window: the shift's window comes from a local
+copy of workforce-scheduling's scheduled shifts (ADR 0029); a window the caller
+sends always wins, and the plan records its `window_source`.
 Study project: not production software.
 
 Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/authority` _meta / `authority:L<n>` skill tag; L1 read, L2 recommend, L3 write - ADR 0027).
@@ -45,7 +48,10 @@ Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/a
    models (ADR 0001). Labour standards from `labor-performance` (ADR 0022) and
    process flows from `process-path-management` (ADR 0025) arrive the same way;
    the ACTIVE flow of that id is the path (`source: flow`; ADR 0025 stage 3 dropped the local table
-   and declaration code), and `POST /process-paths` answers 410 process-path-moved. Stock from
+   and declaration code), and `POST /process-paths` answers 410 process-path-moved. Scheduled
+   shifts from `workforce-scheduling` (ADR 0029; consumer group `SCHEDULED_SHIFT_CONSUMER_GROUP`,
+   required) arrive the same way, and a plan naming a shift of another site is refused
+   (`scheduled-shift-site-mismatch`). Stock from
    `inventory-storage` is not capacity and is never read.
 6. **Station capacity is composed at READ time** (`stationCount x
    StationStandard`, ADR 0002; nothing derived is stored as a
@@ -70,7 +76,7 @@ Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/a
    otherwise.
 10. **An ADR comes first** for a new cross-context contract, a custom
     CloudEvents extension attribute or any auth. ADRs live in `docs/adr/`
-    (0001-0025 today).
+    (0001-0029 today).
 
 ## Commands
 
