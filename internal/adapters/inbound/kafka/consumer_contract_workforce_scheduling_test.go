@@ -142,6 +142,23 @@ func TestRosterEventsIgnored_WorkforceScheduling(t *testing.T) {
 	}
 }
 
+// A SchedulePublished made by an agent through the producer's MCP server carries
+// the optional `initiated_by` attribution; the REST publication never does. The
+// producer's own agent example is still a roster event: skipped, nothing stored.
+func TestAgentPublishedScheduleIgnored_WorkforceScheduling(t *testing.T) {
+	withAttribution := 0
+	for _, ex := range workforceSchedulingExamples(t, schedulePublished) {
+		if _, ok := ex.Payload["data"].(map[string]any)["initiated_by"]; !ok {
+			continue
+		}
+		withAttribution++
+		assertRosterEventSkipped(t, ex)
+	}
+	if withAttribution == 0 {
+		t.Fatal("pinned spec carries no SchedulePublished example with initiated_by")
+	}
+}
+
 func assertRosterEventSkipped(t *testing.T, ex pinnedExample) {
 	t.Helper()
 	ctx := context.Background()
