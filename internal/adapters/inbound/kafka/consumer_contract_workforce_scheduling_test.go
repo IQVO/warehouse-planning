@@ -10,7 +10,8 @@ package kafka
 // ADR 0012, aimed at workforce-management) and the roster events
 // (schedule.SchedulePublished, schedule.AssociateScheduled,
 // schedule.AssociateUnscheduled, workforce-scheduling's ADR 0013) and the
-// coverage event (coverage.CoverageGapDetected, its ADR 0014) are ignored.
+// coverage event (coverage.CoverageGapDetected, its ADR 0014) and the adherence
+// event (adherence.ScheduleAdherenceMissed, its ADR 0016) are ignored.
 // The contract is the PINNED copy of workforce-scheduling's own
 // apis/asyncapi.yaml (testdata/workforce-scheduling.asyncapi.yaml, registered
 // in contracts/pinned.json; the pinned-contracts CI job fails when the copy
@@ -30,15 +31,16 @@ import (
 )
 
 const (
-	shiftScheduledMsg   = "ShiftScheduled"
-	shiftCancelledMsg   = "ShiftCancelled"
-	qualificationGrant  = "QualificationGranted"
-	qualificationRevoke = "QualificationRevoked"
-	workRulePolicyMsg   = "WorkRulePolicyChanged"
-	schedulePublished   = "SchedulePublished"
-	associateScheduled  = "AssociateScheduled"
-	associateUnsched    = "AssociateUnscheduled"
-	coverageGapDetected = "CoverageGapDetected"
+	shiftScheduledMsg       = "ShiftScheduled"
+	shiftCancelledMsg       = "ShiftCancelled"
+	qualificationGrant      = "QualificationGranted"
+	qualificationRevoke     = "QualificationRevoked"
+	workRulePolicyMsg       = "WorkRulePolicyChanged"
+	schedulePublished       = "SchedulePublished"
+	associateScheduled      = "AssociateScheduled"
+	associateUnsched        = "AssociateUnscheduled"
+	coverageGapDetected     = "CoverageGapDetected"
+	scheduleAdherenceMissed = "ScheduleAdherenceMissed"
 )
 
 // workforceSchedulingIgnoredTypes are the types documented on the pinned
@@ -52,6 +54,7 @@ var workforceSchedulingIgnoredTypes = []string{
 	"com.warehouse.wms.workforce-scheduling.schedule.AssociateScheduled",
 	"com.warehouse.wms.workforce-scheduling.schedule.AssociateUnscheduled",
 	"com.warehouse.wms.workforce-scheduling.coverage.CoverageGapDetected",
+	"com.warehouse.wms.workforce-scheduling.adherence.ScheduleAdherenceMissed",
 }
 
 // newShiftContractHarness wires the REAL ScheduledShiftConsumer over the memory
@@ -131,7 +134,7 @@ func TestPinnedChannelEveryMessageConsumedOrIgnored_WorkforceScheduling(t *testi
 // are skipped, without an error and with nothing stored, each one on a fresh
 // consumer and once more after a shift was stored.
 func TestRosterEventsIgnored_WorkforceScheduling(t *testing.T) {
-	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected} {
+	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected, scheduleAdherenceMissed} {
 		examples := workforceSchedulingExamples(t, message)
 		if len(examples) == 0 {
 			t.Fatalf("pinned spec carries no example for %s", message)
