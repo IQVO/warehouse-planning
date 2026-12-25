@@ -10,6 +10,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/warehouse-planning/internal/application/ports"
 	"github.com/claudioed/warehouse-planning/internal/application/usecases"
 	"github.com/claudioed/warehouse-planning/internal/domain/scheduledshift"
@@ -154,10 +155,11 @@ func (c *ScheduledShiftConsumer) HandleMessage(ctx context.Context, value []byte
 	default:
 		return nil
 	}
-	shift, err := shiftFrom(e.Time(), cancelled, e.DataAs)
+	shift, err := shiftFrom(e.Time(), cancelled, safeDataAs(e))
 	if err != nil {
 		c.count(ctx, ports.ScheduledShiftPoison)
-		c.Logger.WarnContext(ctx, "rejected workforce-scheduling shift event", "event_id", sanitizeLog(e.ID()), "type", sanitizeLog(e.Type()), "error", sanitizeErr(err))
+		kafkaspan.Fail(ctx, "rejected workforce-scheduling shift event")
+		c.Logger.WarnContext(ctx, "rejected workforce-scheduling shift event", "event_id", sanitizeLog(e.ID()), "type", sanitizeLog(e.Type()), "error", describeErr(err))
 		return poisonError(fmt.Sprintf("%s %s", e.Type(), e.ID()), err)
 	}
 

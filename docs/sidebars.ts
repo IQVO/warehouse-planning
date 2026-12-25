@@ -223,6 +223,11 @@ const sidebars: SidebarsConfig = {
           label: '0029 The scheduled shift owns the shift window',
           href: '/docs/adr/0029-the-scheduled-shift-owns-the-shift-window',
         },
+        {
+          type: 'link',
+          label: '0030 Fleet observability standard v2',
+          href: '/docs/adr/0030-fleet-observability-standard-v2',
+        },
       ],
     },
   ],

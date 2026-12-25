@@ -73,6 +73,8 @@ spec:
               value: {{ .Values.config.logLevel | quote }}
             - name: ENVIRONMENT
               value: {{ .Values.environment | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ printf "%s-a2a" .Values.otel.serviceName | quote }}
             - name: SERVICE_VERSION
               value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
             {{- if .Values.otel.enabled }}

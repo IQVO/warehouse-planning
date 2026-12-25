@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/pgtrace"
 )
 
 // MaxConns is this adapter's per-process connection ceiling. Phase 1 has a
@@ -36,6 +38,15 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		_, err := conn.Exec(ctx, "SET statement_timeout = '"+StatementTimeout+"'")
 		return err
 	}
+	config.ConnConfig.Tracer = pgtrace.New()
 
-	return pgxpool.NewWithConfig(ctx, config)
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, err
+	}
+	if err := pgtrace.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
 }

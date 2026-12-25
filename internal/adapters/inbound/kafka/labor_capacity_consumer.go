@@ -11,6 +11,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/warehouse-planning/internal/application/ports"
 	"github.com/claudioed/warehouse-planning/internal/application/usecases"
 	"github.com/claudioed/warehouse-planning/internal/domain/labourplan"
@@ -172,7 +173,8 @@ func (c *LaborCapacityConsumer) Run(ctx context.Context) error {
 func (c *LaborCapacityConsumer) HandleMessage(ctx context.Context, value []byte) error {
 	e, err := cloudevents.Decode(value)
 	if err != nil {
-		c.Logger.WarnContext(ctx, "skipping non-CloudEvents labor message", "error", sanitizeErr(err))
+		kafkaspan.Fail(ctx, "skipping non-CloudEvents labor message")
+		c.Logger.WarnContext(ctx, "skipping non-CloudEvents labor message", "error", describeErr(err))
 		return nil
 	}
 	if e.Type() != typeShiftPlanCommitted {
@@ -180,12 +182,14 @@ func (c *LaborCapacityConsumer) HandleMessage(ctx context.Context, value []byte)
 	}
 
 	var data shiftPlanCommittedData
-	if err := e.DataAs(&data); err != nil {
-		c.Logger.WarnContext(ctx, "skipping malformed ShiftPlanCommitted payload", "error", sanitizeErr(err), "event_id", sanitizeLog(e.ID()))
+	if err := safeDataAs(e)(&data); err != nil {
+		kafkaspan.Fail(ctx, "skipping malformed ShiftPlanCommitted payload")
+		c.Logger.WarnContext(ctx, "skipping malformed ShiftPlanCommitted payload", "error", describeErr(err), "event_id", sanitizeLog(e.ID()))
 		return nil
 	}
 	site := data.site()
 	if site == "" || data.PathID == "" {
+		kafkaspan.Fail(ctx, "skipping ShiftPlanCommitted with missing site_code/building_id or path_id")
 		c.Logger.WarnContext(ctx, "skipping ShiftPlanCommitted with missing site_code/building_id or path_id", "event_id", sanitizeLog(e.ID()))
 		return nil
 	}
@@ -251,7 +255,8 @@ func (c *LaborCapacityConsumer) withShiftWindow(ctx context.Context, cmd usecase
 func (c *LaborCapacityConsumer) registerLabor(ctx context.Context, cmd usecases.RegisterProcessCapacityConstraintCommand, eventID string) error {
 	if _, err := c.Register.Handle(ctx, cmd); err != nil {
 		if usecases.IsDomainValidationError(err) {
-			c.Logger.WarnContext(ctx, "skipping ShiftPlanCommitted that failed domain validation", "error", sanitizeErr(err), "event_id", sanitizeLog(eventID))
+			kafkaspan.Fail(ctx, "skipping ShiftPlanCommitted that failed domain validation")
+			c.Logger.WarnContext(ctx, "skipping ShiftPlanCommitted that failed domain validation", "error", describeErr(err), "event_id", sanitizeLog(eventID))
 			return nil
 		}
 		return fmt.Errorf("register labor constraint: %w", err)
@@ -279,7 +284,8 @@ func (c *LaborCapacityConsumer) recordCommitment(ctx context.Context, data shift
 		CommittedHeads: data.PlannedHeads, ObservedAt: observedAt,
 	})
 	if usecases.IsCommitmentRejection(err) {
-		c.Logger.WarnContext(ctx, "skipping the labour plan drift of a ShiftPlanCommitted with an invalid commitment", "error", sanitizeErr(err), "event_id", sanitizeLog(eventID))
+		kafkaspan.Fail(ctx, "skipping the labour plan drift of a ShiftPlanCommitted with an invalid commitment")
+		c.Logger.WarnContext(ctx, "skipping the labour plan drift of a ShiftPlanCommitted with an invalid commitment", "error", describeErr(err), "event_id", sanitizeLog(eventID))
 		return nil
 	}
 	if err != nil {

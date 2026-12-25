@@ -11,6 +11,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/warehouse-planning/internal/application/usecases"
 	"github.com/claudioed/warehouse-planning/internal/domain/demand"
 )
@@ -148,7 +149,8 @@ func (c *OrderDemandConsumer) Run(ctx context.Context) error {
 func (c *OrderDemandConsumer) HandleMessage(ctx context.Context, value []byte) error {
 	e, err := cloudevents.Decode(value)
 	if err != nil {
-		c.Logger.WarnContext(ctx, "skipping non-CloudEvents order message", "error", sanitizeErr(err))
+		kafkaspan.Fail(ctx, "skipping non-CloudEvents order message")
+		c.Logger.WarnContext(ctx, "skipping non-CloudEvents order message", "error", describeErr(err))
 		return nil
 	}
 	if e.Type() != typeOrderAllocated && e.Type() != typeOrderPartiallyAllocated {
@@ -156,11 +158,13 @@ func (c *OrderDemandConsumer) HandleMessage(ctx context.Context, value []byte) e
 	}
 
 	var data orderAllocationData
-	if err := e.DataAs(&data); err != nil {
-		c.Logger.WarnContext(ctx, "skipping malformed order allocation payload", "error", sanitizeErr(err), "event_id", sanitizeLog(e.ID()), "type", sanitizeLog(e.Type()))
+	if err := safeDataAs(e)(&data); err != nil {
+		kafkaspan.Fail(ctx, "skipping malformed order allocation payload")
+		c.Logger.WarnContext(ctx, "skipping malformed order allocation payload", "error", describeErr(err), "event_id", sanitizeLog(e.ID()), "type", sanitizeLog(e.Type()))
 		return nil
 	}
 	if data.OrderID != e.Subject() {
+		kafkaspan.Fail(ctx, "skipping order allocation whose subject is not its order id")
 		c.Logger.WarnContext(ctx, "skipping order allocation whose subject is not its order id", "event_id", sanitizeLog(e.ID()), "subject", sanitizeLog(e.Subject()), "order_id", sanitizeLog(data.OrderID))
 		return nil
 	}
@@ -172,7 +176,8 @@ func (c *OrderDemandConsumer) HandleMessage(ctx context.Context, value []byte) e
 		AsOf:          e.Time(),
 	})
 	if err != nil {
-		c.Logger.WarnContext(ctx, "skipping order allocation that failed validation", "error", sanitizeErr(err), "event_id", sanitizeLog(e.ID()), "type", sanitizeLog(e.Type()))
+		kafkaspan.Fail(ctx, "skipping order allocation that failed validation")
+		c.Logger.WarnContext(ctx, "skipping order allocation that failed validation", "error", describeErr(err), "event_id", sanitizeLog(e.ID()), "type", sanitizeLog(e.Type()))
 		return nil
 	}
 

@@ -301,6 +301,9 @@ kafka:
 otel:
   enabled: true
   endpoint: "otel-collector.observability.svc.cluster.local:4317"
+  # OTEL_SERVICE_NAME of the api; the other components append -mcp, -a2a,
+  # -projector and -reports.
+  serviceName: "warehouse-planning"
 
 # Extra env vars appended to the OLTP container as a raw list.
 extraEnv: []

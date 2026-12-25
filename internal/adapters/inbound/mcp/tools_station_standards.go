@@ -53,7 +53,7 @@ func (d Deps) declareStationStandard(ctx context.Context, in declareStationStand
 		Period:      time.Duration(in.PeriodSeconds * float64(time.Second)),
 	})
 	if err != nil {
-		return declareStationStandardOutput{}, mapError(err)
+		return declareStationStandardOutput{}, mapError(ctx, err)
 	}
 	v := toStationStandardView(standard)
 	return declareStationStandardOutput{
@@ -74,7 +74,7 @@ type listStationStandardsOutput struct {
 func (d Deps) listStationStandards(ctx context.Context, in listStationStandardsInput) (listStationStandardsOutput, error) {
 	standards, err := d.StationStandards.List(ctx, in.Location)
 	if err != nil {
-		return listStationStandardsOutput{}, mapError(err)
+		return listStationStandardsOutput{}, mapError(ctx, err)
 	}
 	out := make([]stationStandardView, 0, len(standards))
 	for _, s := range standards {

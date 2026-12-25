@@ -49,7 +49,7 @@ func run() error {
 
 	// Standard metrics (docs/adr/0011), same adapter cmd/api uses.
 	otelCtx, otelCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	otelShutdown, err := telemetry.Setup(otelCtx, reportsServiceName, serviceVersion(), getenv("OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.DefaultOTLPEndpoint))
+	otelShutdown, err := telemetry.Setup(otelCtx, getenv("OTEL_SERVICE_NAME", reportsServiceName), serviceVersion(), getenv("OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.DefaultOTLPEndpoint))
 	otelCancel()
 	if err != nil {
 		return err
@@ -121,7 +121,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 func getenv(key, fallback string) string {

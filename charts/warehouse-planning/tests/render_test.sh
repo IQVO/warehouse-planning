@@ -81,6 +81,10 @@ for template in deployment.yaml mcp-deployment.yaml a2a-deployment.yaml projecto
   grep -A1 'name: OTEL_EXPORTER_OTLP_ENDPOINT' <<<"$rendered" \
     | grep -q 'value: "otel-collector.observability.svc.cluster.local:4317"' \
     || fail "$template does not set OTEL_EXPORTER_OTLP_ENDPOINT with otel.enabled"
+  suffix="-${template%-deployment.yaml}"
+  [[ "$template" == deployment.yaml ]] && suffix=""
+  grep -A1 'name: OTEL_SERVICE_NAME' <<<"$rendered" | grep -q "value: \"warehouse-planning${suffix}\"" \
+    || fail "$template does not set OTEL_SERVICE_NAME"
   if helm template "$release" "$chart_dir" "${base[@]}" "${analytics[@]}" --set mcp.enabled=true --set a2a.enabled=true --set otel.enabled=false \
     --show-only "templates/$template" | grep -q 'name: OTEL_EXPORTER_OTLP_ENDPOINT'; then
     fail "$template renders OTEL_EXPORTER_OTLP_ENDPOINT with otel.enabled=false"
