@@ -29,6 +29,8 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 )
 
 // Reader is the subset of *kafkago.Reader a consumer needs, so unit tests
@@ -157,18 +159,25 @@ func (l *consumeLoop) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := l.handleWithDeadLetter(ctx, policy, sleep, msg); err != nil {
-			return err
-		}
-		// Commit ONLY now. A commit that fails is retried too: the work is
-		// already durable, and if the process dies first the redelivery is
-		// skipped by the processed-event claim.
-		if err := l.retryUntilOK(ctx, policy, sleep, "offset commit", msg, func() error {
-			return l.reader.CommitMessages(ctx, msg)
-		}); err != nil {
+		if err := l.process(ctx, policy, sleep, msg); err != nil {
 			return err
 		}
 	}
+}
+
+// process handles and commits one message inside its consumer span.
+func (l *consumeLoop) process(ctx context.Context, policy RetryPolicy, sleep sleepFunc, msg kafkago.Message) error {
+	ctx, end := kafkaspan.Consume(ctx, msg)
+	defer end()
+	if err := l.handleWithDeadLetter(ctx, policy, sleep, msg); err != nil {
+		return err
+	}
+	// Commit ONLY now. A commit that fails is retried too: the work is
+	// already durable, and if the process dies first the redelivery is
+	// skipped by the processed-event claim.
+	return l.retryUntilOK(ctx, policy, sleep, "offset commit", msg, func() error {
+		return l.reader.CommitMessages(ctx, msg)
+	})
 }
 
 // handleWithDeadLetter retries l.handle on msg with capped backoff,
@@ -192,24 +201,25 @@ func (l *consumeLoop) handleWithDeadLetter(ctx context.Context, p RetryPolicy, s
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		kafkaspan.Fail(ctx, describeErr(err))
 		if isPoison(err) {
 			// Deterministic: retrying can never succeed, so the message goes
 			// to the dead-letter topic at once (docs/adr/0017 decision 13).
 			l.logger.WarnContext(ctx, l.name+" message is unusable; dead-lettering it without retrying",
-				"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset)
+				"error", describeErr(err), "partition", msg.Partition, "offset", msg.Offset)
 			return l.retryUntilOK(ctx, p, sleep, "dead-letter publish", msg, func() error {
 				return l.deadLetter(ctx, msg, err)
 			})
 		}
 		if attempt == l.maxAttempts {
 			l.logger.ErrorContext(ctx, l.name+" handling failed after the maximum attempts; dead-lettering the message",
-				"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset, "attempts", attempt)
+				"error", describeErr(err), "partition", msg.Partition, "offset", msg.Offset, "attempts", attempt)
 			return l.retryUntilOK(ctx, p, sleep, "dead-letter publish", msg, func() error {
 				return l.deadLetter(ctx, msg, err)
 			})
 		}
 		l.logger.ErrorContext(ctx, l.name+" handling failed; retrying the same message",
-			"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset,
+			"error", describeErr(err), "partition", msg.Partition, "offset", msg.Offset,
 			"attempt", attempt, "max_attempts", l.maxAttempts, "retry_in", delay)
 		if serr := sleep(ctx, delay); serr != nil {
 			return serr
@@ -225,8 +235,9 @@ func (l *consumeLoop) handleWithDeadLetter(ctx context.Context, p RetryPolicy, s
 func (l *consumeLoop) skipPoison(ctx context.Context, msg kafkago.Message) error {
 	err := l.handle(ctx, msg)
 	if err != nil && isPoison(err) {
+		kafkaspan.Fail(ctx, describeErr(err))
 		l.logger.WarnContext(ctx, l.name+" skipping an unusable message (no dead-letter sink wired)",
-			"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset)
+			"error", describeErr(err), "partition", msg.Partition, "offset", msg.Offset)
 		return nil
 	}
 	return err
@@ -247,8 +258,9 @@ func (l *consumeLoop) retryUntilOK(ctx context.Context, p RetryPolicy, sleep sle
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		kafkaspan.Fail(ctx, describeErr(err))
 		l.logger.ErrorContext(ctx, l.name+" "+what+" failed; retrying the same message",
-			"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset,
+			"error", describeErr(err), "partition", msg.Partition, "offset", msg.Offset,
 			"attempt", attempt, "retry_in", delay)
 		if err := sleep(ctx, delay); err != nil {
 			return err

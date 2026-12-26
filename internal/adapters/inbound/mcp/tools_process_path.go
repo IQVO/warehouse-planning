@@ -48,7 +48,7 @@ func (d Deps) getProcessPathCapacity(ctx context.Context, in getPathCapacityInpu
 		PackagesPerOrder: in.PackagesPerOrder,
 	})
 	if err != nil {
-		return pathCapacityOutput{}, mapError(err)
+		return pathCapacityOutput{}, mapError(ctx, err)
 	}
 	breakdown := make([]stepBreakdownView, 0, len(result.Steps))
 	for _, step := range result.Steps {

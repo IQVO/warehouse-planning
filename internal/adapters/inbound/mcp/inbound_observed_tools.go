@@ -32,7 +32,7 @@ func (d Deps) declareInboundLabourStandard(ctx context.Context, in declareInboun
 		MinutesPerAppointment: in.MinutesPerAppointment, MinutesPerASN: in.MinutesPerASN,
 	})
 	if err != nil {
-		return declareInboundLabourStandardOutput{}, mapError(err)
+		return declareInboundLabourStandardOutput{}, mapError(ctx, err)
 	}
 	return declareInboundLabourStandardOutput{
 		Location: standard.Location(), PathID: standard.ProcessPathID(),
@@ -79,7 +79,7 @@ func (d Deps) getInboundDemand(ctx context.Context, in getInboundDemandInput) (i
 	}
 	res, err := d.GetInboundDemand.Handle(ctx, in.Location, in.PathID, start, end)
 	if err != nil {
-		return inboundDemandOutput{}, mapError(err)
+		return inboundDemandOutput{}, mapError(ctx, err)
 	}
 	out := inboundDemandOutput{
 		Location: in.Location, PathID: in.PathID,
@@ -143,7 +143,7 @@ type comparisonOutput struct {
 func (d Deps) getCapacityPlanVariance(ctx context.Context, in getCapacityPlanVarianceInput) (planVarianceOutput, error) {
 	v, err := d.GetCapacityPlanVariance.Handle(ctx, in.ID, in.TasksPerOrder)
 	if err != nil {
-		return planVarianceOutput{}, mapError(err)
+		return planVarianceOutput{}, mapError(ctx, err)
 	}
 	out := planVarianceOutput{
 		PlanID: v.PlanID, Location: v.Location, Step: v.Step,

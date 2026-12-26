@@ -75,16 +75,28 @@ func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Even
 		return reply(ec, envelope{Skill: "", Problem: prob}, prob.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
+	// The skill id is client-chosen: only advertised ids reach the span.
+	skill := spanSkill(req.Skill)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+skill)
 	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
+	span.SetAttributes(attribute.String("a2a.skill", skill))
 
 	dto, prob := run(ctx, deps, req)
 	if prob != nil {
-		span.SetStatus(codes.Error, prob.Detail)
+		// The detail quotes the request; the title is fixed text.
+		span.SetStatus(codes.Error, prob.Title)
 		return reply(ec, envelope{Skill: req.Skill, Problem: prob}, prob.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.Summary())
+}
+
+// spanSkill bounds a client-chosen skill id to the advertised set.
+func spanSkill(id string) string {
+	switch id {
+	case skillPathCapacity, skillEvaluateCapacityPlan:
+		return id
+	}
+	return "unknown"
 }
 
 // run dispatches one validated request to its skill.
@@ -228,7 +240,7 @@ func (d Deps) pathCapacity(ctx context.Context, rawArgs json.RawMessage) (pathCa
 		PackagesPerOrder: args.PackagesPerOrder,
 	})
 	if err != nil {
-		return pathCapacity{}, problemFromUseCase(err)
+		return pathCapacity{}, problemFromUseCase(ctx, err)
 	}
 	return toPathCapacity(args, start, end, result), nil
 }
@@ -270,7 +282,7 @@ func (d Deps) evaluateCapacityPlan(ctx context.Context, rawArgs json.RawMessage)
 	}
 	plan, err := d.CreateCapacityPlan.Handle(ctx, cmd)
 	if err != nil {
-		return capacityPlan{}, problemFromUseCase(err)
+		return capacityPlan{}, problemFromUseCase(ctx, err)
 	}
 	return toCapacityPlan(plan), nil
 }

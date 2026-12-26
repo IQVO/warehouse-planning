@@ -10,6 +10,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/warehouse-planning/internal/application/ports"
 	"github.com/claudioed/warehouse-planning/internal/application/tally"
 )
@@ -154,7 +155,8 @@ func (c *StorageCapacityConsumer) Close() error {
 func (c *StorageCapacityConsumer) HandleMessage(ctx context.Context, value []byte) error {
 	e, err := cloudevents.Decode(value)
 	if err != nil {
-		c.Logger.WarnContext(ctx, "skipping non-CloudEvents facility message", "error", sanitizeErr(err))
+		kafkaspan.Fail(ctx, "skipping non-CloudEvents facility message")
+		c.Logger.WarnContext(ctx, "skipping non-CloudEvents facility message", "error", describeErr(err))
 		return nil
 	}
 
@@ -228,11 +230,13 @@ func (c *StorageCapacityConsumer) handleRegistered(ctx context.Context, e eventD
 // ok=false means "deterministically unusable: warn and skip".
 func (c *StorageCapacityConsumer) parseRegistered(ctx context.Context, e eventDecoder) (slotRegistration, bool) {
 	var data locationSlotRegisteredData
-	if err := e.DataAs(&data); err != nil {
-		c.Logger.WarnContext(ctx, "skipping malformed LocationSlotRegistered payload", "error", sanitizeErr(err), "event_id", sanitizeLog(e.ID()))
+	if err := safeDataAs(e)(&data); err != nil {
+		kafkaspan.Fail(ctx, "skipping malformed LocationSlotRegistered payload")
+		c.Logger.WarnContext(ctx, "skipping malformed LocationSlotRegistered payload", "error", describeErr(err), "event_id", sanitizeLog(e.ID()))
 		return slotRegistration{}, false
 	}
 	if data.LocationCode == "" || data.ZoneID == "" {
+		kafkaspan.Fail(ctx, "skipping LocationSlotRegistered with missing locationCode/zoneId")
 		c.Logger.WarnContext(ctx, "skipping LocationSlotRegistered with missing locationCode/zoneId", "event_id", sanitizeLog(e.ID()))
 		return slotRegistration{}, false
 	}
@@ -247,6 +251,7 @@ func (c *StorageCapacityConsumer) parseRegistered(ctx context.Context, e eventDe
 	case roleStorage:
 		// One tally bucket, keyed by locationType.
 		if data.LocationType == "" {
+			kafkaspan.Fail(ctx, "skipping Storage LocationSlotRegistered with empty locationType")
 			c.Logger.WarnContext(ctx, "skipping Storage LocationSlotRegistered with empty locationType", "event_id", sanitizeLog(e.ID()))
 			return slotRegistration{}, false
 		}
@@ -255,6 +260,7 @@ func (c *StorageCapacityConsumer) parseRegistered(ctx context.Context, e eventDe
 	case roleWorkCenter:
 		// One tally bucket per activity, all keyed by zoneID.
 		if len(data.Activities) == 0 {
+			kafkaspan.Fail(ctx, "skipping WorkCenter LocationSlotRegistered with no activities")
 			c.Logger.WarnContext(ctx, "skipping WorkCenter LocationSlotRegistered with no activities", "event_id", sanitizeLog(e.ID()))
 			return slotRegistration{}, false
 		}
@@ -263,6 +269,7 @@ func (c *StorageCapacityConsumer) parseRegistered(ctx context.Context, e eventDe
 			reg.tallyKeys = append(reg.tallyKeys, strings.ToUpper(a))
 		}
 	default:
+		kafkaspan.Fail(ctx, "skipping LocationSlotRegistered with unrecognized role")
 		c.Logger.WarnContext(ctx, "skipping LocationSlotRegistered with unrecognized role", "role", sanitizeLog(role), "event_id", sanitizeLog(e.ID()))
 		return slotRegistration{}, false
 	}
@@ -271,11 +278,13 @@ func (c *StorageCapacityConsumer) parseRegistered(ctx context.Context, e eventDe
 
 func (c *StorageCapacityConsumer) handleDecommissioned(ctx context.Context, e eventDecoder) error {
 	var data locationSlotDecommissionedData
-	if err := e.DataAs(&data); err != nil {
-		c.Logger.WarnContext(ctx, "skipping malformed LocationSlotDecommissioned payload", "error", sanitizeErr(err), "event_id", sanitizeLog(e.ID()))
+	if err := safeDataAs(e)(&data); err != nil {
+		kafkaspan.Fail(ctx, "skipping malformed LocationSlotDecommissioned payload")
+		c.Logger.WarnContext(ctx, "skipping malformed LocationSlotDecommissioned payload", "error", describeErr(err), "event_id", sanitizeLog(e.ID()))
 		return nil
 	}
 	if data.LocationCode == "" {
+		kafkaspan.Fail(ctx, "skipping LocationSlotDecommissioned with empty locationCode")
 		c.Logger.WarnContext(ctx, "skipping LocationSlotDecommissioned with empty locationCode", "event_id", sanitizeLog(e.ID()))
 		return nil
 	}

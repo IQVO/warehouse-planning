@@ -53,7 +53,7 @@ func (d Deps) registerProcessCapacityConstraint(ctx context.Context, in register
 		Period:         time.Duration(in.PeriodSeconds * float64(time.Second)),
 	})
 	if err != nil {
-		return effectiveCapacityOutput{}, mapError(err)
+		return effectiveCapacityOutput{}, mapError(ctx, err)
 	}
 	return effectiveCapacityOutput{
 		EffectiveRate:     result.EffectiveRate.Quantity(),
@@ -77,7 +77,7 @@ func (d Deps) getEffectiveProcessCapacity(ctx context.Context, in getEffectiveCa
 
 	pc, err := d.ProcessCapacities.FindByProcessLocationWindow(ctx, processcapacity.ProcessType(in.ProcessType), in.Location, windowStart, windowEnd)
 	if err != nil {
-		return effectiveCapacityOutput{}, mapError(err)
+		return effectiveCapacityOutput{}, mapError(ctx, err)
 	}
 	if pc == nil {
 		return effectiveCapacityOutput{}, toolError("process-capacity-not-found", "no ProcessCapacity registered for the given process_type/location/window")
@@ -85,7 +85,7 @@ func (d Deps) getEffectiveProcessCapacity(ctx context.Context, in getEffectiveCa
 
 	effective, binding, err := pc.EffectiveRate()
 	if err != nil {
-		return effectiveCapacityOutput{}, mapError(err)
+		return effectiveCapacityOutput{}, mapError(ctx, err)
 	}
 
 	entries := pc.Constraints()

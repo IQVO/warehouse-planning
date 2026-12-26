@@ -51,6 +51,8 @@ spec:
             # D21 / ADR 0015: OTel resource attributes and the Collector.
             - name: ENVIRONMENT
               value: {{ .Values.environment | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ printf "%s-reports" .Values.otel.serviceName | quote }}
             - name: SERVICE_VERSION
               value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
             {{- if .Values.otel.enabled }}

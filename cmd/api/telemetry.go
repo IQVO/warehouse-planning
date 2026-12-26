@@ -28,7 +28,7 @@ func serviceVersion() string {
 // returns) a shutdown failure; call it via defer.
 func setupTelemetry(logger *slog.Logger) (closer func(), metrics *telemetry.PlanMetrics, err error) {
 	otelCtx, otelCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	otelShutdown, err := telemetry.Setup(otelCtx, inboundhttp.DefaultServiceName, serviceVersion(), getenv("OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.DefaultOTLPEndpoint))
+	otelShutdown, err := telemetry.Setup(otelCtx, getenv("OTEL_SERVICE_NAME", inboundhttp.DefaultServiceName), serviceVersion(), getenv("OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.DefaultOTLPEndpoint))
 	otelCancel()
 	if err != nil {
 		return nil, nil, fmt.Errorf("telemetry setup: %w", err)
@@ -63,5 +63,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }

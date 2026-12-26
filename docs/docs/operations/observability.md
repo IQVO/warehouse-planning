@@ -7,18 +7,14 @@ sidebar_label: Observability
 # Observability
 
 Telemetry is pushed, not scraped. **No binary serves a `/metrics`
-endpoint.** All four binaries, `cmd/api`, `cmd/mcp`, `cmd/planning-projector`
-and `cmd/planning-reports`, call `telemetry.Setup`
+endpoint.** All five binaries call `telemetry.Setup`
 (`internal/adapters/outbound/telemetry/telemetry.go`,
-[ADR 0011](/docs/adr/0011-standard-metrics-adoption); the projector since
-[ADR 0015](/docs/adr/0015-projector-telemetry-and-chart-otel-env)). Setup
-installs a TracerProvider and a MeterProvider, both exporting over OTLP/gRPC
-without TLS to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `localhost:4317`).
-Metrics are pushed every 30 s. The exporter connects lazily, so a missing
-Collector drops telemetry and never blocks boot. The projector logs
-`telemetry configured` with `service_name`, `service_version`, `environment`
-and `otlp_endpoint` at boot; it creates no spans and records no business
-metric, only the Go runtime metrics.
+[ADR 0011](/docs/adr/0011-standard-metrics-adoption),
+[ADR 0030](/docs/adr/0030-fleet-observability-standard-v2)). Setup installs a
+TracerProvider and a MeterProvider, both exporting over OTLP/gRPC without TLS
+to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `localhost:4317`). Metrics are pushed
+every 30 s. The exporter connects lazily, so a missing Collector drops
+telemetry and never blocks boot.
 
 The global propagator is W3C `traceparent` plus baggage, so an incoming
 request's trace context continues into the server span.
@@ -27,7 +23,7 @@ request's trace context continues into the server span.
 
 | Attribute | Value |
 | --- | --- |
-| `service.name` | `warehouse-planning` (`cmd/api`), `warehouse-planning-mcp` (`cmd/mcp`), `warehouse-planning-projector` (`cmd/planning-projector`), `warehouse-planning-reports` (`cmd/planning-reports`) |
+| `service.name` | `warehouse-planning` (`cmd/api`), `warehouse-planning-mcp` (`cmd/mcp`), `warehouse-planning-projector` (`cmd/planning-projector`), `warehouse-planning-reports` (`cmd/planning-reports`), `warehouse-planning-a2a` (`cmd/a2a`); `OTEL_SERVICE_NAME` overrides each (chart `otel.serviceName` plus the suffix) |
 | `service.version` | `SERVICE_VERSION`, default `dev` |
 | `deployment.environment.name` | `ENVIRONMENT`, default `local` |
 | SDK defaults | `telemetry.sdk.*` from `resource.Default()` |
@@ -46,7 +42,7 @@ with the image tag as `service.version`.
 | Instrument | Type | Unit | Attributes | Emitted by | Source |
 | --- | --- | --- | --- | --- | --- |
 | `warehouse_planning.capacity_plans.created` | Int64 counter | `{plan}` | `outcome` = `created` or `rejected` | every `CreateCapacityPlan` attempt, through REST (`cmd/api`) or MCP (`cmd/mcp`). Every error counts as `rejected`: validation failures, a missing path, missing capacity, missing demand, and infrastructure failures as well. | `internal/adapters/outbound/telemetry/metrics.go`, recorded in `internal/application/usecases/create_capacity_plan.go` |
-| `http.server.request.duration` | Float64 histogram | `s` | `http.method`, `http.scheme`, `http.route` (chi route pattern). **No status-code attribute** in otelchi v0.12.3. The `service.name` is set as an instrumentation-scope attribute. | every request on the `api`, `mcp` and reports routers | `otelchimetric.NewServerRequestDuration` in `internal/adapters/inbound/http/process_capacity_handler.go`, `reports_handler.go`, `cmd/mcp/router.go` |
+| `http.server.request.duration` | Float64 histogram | `s` | `http.method`, `http.scheme`, `http.route` (chi route pattern). **No status-code attribute** in otelchi v0.12.3. The `service.name` is set as an instrumentation-scope attribute. | every request on the `api`, `mcp`, `a2a` and reports routers; `http.server.active_requests` alongside | `internal/adapters/httpobs` |
 | `go.memory.used`, `go.memory.limit`, `go.memory.allocated`, `go.memory.allocations`, `go.memory.gc.goal`, `go.goroutine.count`, `go.processor.limit`, `go.config.gogc` | runtime gauges and counters | per OTel Go semconv | as defined by `go.opentelemetry.io/contrib/instrumentation/runtime` v0.71.0 | `cmd/api`, `cmd/mcp`, `cmd/planning-projector`, `cmd/planning-reports` | `runtime.Start` in `telemetry.go` |
 
 The histogram's bucket boundaries are 0.005, 0.01, 0.025, 0.05, 0.075, 0.1,
@@ -57,20 +53,22 @@ translation, the instruments appear as
 `go_memory_used_bytes`.
 
 There are **no** metrics for Kafka consumption, consumer lag, dead-lettering,
-outbox backlog, relay failures or Postgres. Watch those through logs, the
+outbox backlog or relay failures (Postgres has `pgxpool.*`). Watch those through traces, logs, the
 database and the broker (see [Suggested alerts](#suggested-alerts)).
 
 ## Traces
 
-- **Server spans**: `otelchi.Middleware` on the same three routers creates one span per request. With `WithChiRoutes`, the span name is the chi route pattern without the method, for example `/capacity-plans/{id}/publications` or `/reports/shortage-trend`. Spans carry `http.route` and the response `http.status_code`.
-- **Trace context crosses the outbox** ([ADR 0014](/docs/adr/0014-trace-context-crosses-the-outbox)). `postgres.OutboxRepo.Insert` injects the request span's W3C context (`traceparent`, plus `tracestate` / `baggage` when present) into each row's `outbox_events.headers`, and the relay copies the stored headers onto the Kafka message. A consumer that extracts them continues the request's trace. Rows written without an active span (or before this change) carry only `content-type`. The in-memory outbox double used by unit tests does not inject; no shipped binary uses it.
-- **Nothing else is traced.** The Kafka consumers, the outbox relay, the use cases and the Postgres calls create no spans of their own; this service's consumers do not extract incoming trace headers because they open no span.
+- **Server spans**: one per request on the REST, reports, MCP and A2A routers (`httpobs.UseObservability`), named by the chi route pattern. `/healthz` and `/readyz` are excluded from spans, metrics and request logs.
+- **Kafka**: `kafka.produce <topic>` per relayed or dead-lettered message and `kafka.consume <topic>` per consumed message. The W3C context is stored in the outbox row ([ADR 0014](/docs/adr/0014-trace-context-crosses-the-outbox)) and travels in the message headers.
+- **Postgres**: statement spans under the current span (no bound values; error messages replaced, SQLSTATE kept) and `pgxpool.*` statistics.
+- **MCP and A2A**: `mcp.tool <name>` and `a2a.skill <id>` spans; unregistered names read `unknown`.
 
 ## Logs
 
 Every binary writes JSON lines to stdout through `log/slog`
-(`slog.NewJSONHandler`). The level comes from `LOG_LEVEL`. Each line has
-`time`, `level` and `msg`. The common structured keys are:
+(`slog.NewJSONHandler` wrapped in `telemetry.WithTraceContext`). The level comes from `LOG_LEVEL`. Each line has
+`time`, `level` and `msg`; a line written under a span also has `trace_id` and
+`span_id`. Each HTTP request logs `http request` with the route pattern. The common structured keys are:
 
 | Key | Appears on |
 | --- | --- |
@@ -90,8 +88,6 @@ Every binary writes JSON lines to stdout through `log/slog`
 | `drain_delay` | `shutdown: readiness flipped to not-ready; waiting for traffic to drain` |
 | `consumer`, `worker` | `consumer stopped`, `worker did not stop before the shutdown drain deadline` |
 
-Log lines carry **no** `trace_id` or `span_id`: no code in this repo adds them.
-
 ## Dashboards
 
 `warehouse-infra` provisions one Grafana dashboard for this context:
@@ -104,11 +100,10 @@ Log lines carry **no** `trace_id` or `span_id`: no code in this repo adds them.
 - **Go runtime**: `go_goroutine_count` and `go_memory_used_bytes`.
 - **Logs (Loki)**: the live stream for `app="warehouse-planning"` with the Istio containers excluded, volume by level, and ERROR or WARN only.
 
-Three caveats, all visible in code:
+Two caveats, all visible in code:
 
 - The service 5xx panel filters on `http_response_status_code` or `http_status_code`. The histogram has neither attribute (see above), so that panel stays empty. Use the Kong 5xx panel instead.
 - The projector serves no HTTP route, so it never appears on the HTTP panels; it does appear on the Go runtime panels as `warehouse-planning-projector` since ADR 0015.
-- A panel description says that log lines embed `trace_id` and `span_id`. They do not in this service.
 
 ## Suggested alerts
 

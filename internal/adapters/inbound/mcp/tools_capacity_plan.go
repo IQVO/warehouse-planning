@@ -182,7 +182,7 @@ func (d Deps) createCapacityPlan(ctx context.Context, in createPlanInput) (capac
 	}
 	plan, err := d.CreateCapacityPlan.Handle(ctx, cmd)
 	if err != nil {
-		return capacityPlanOutput{}, mapError(err)
+		return capacityPlanOutput{}, mapError(ctx, err)
 	}
 	return toCapacityPlanOutput(plan), nil
 }
@@ -190,7 +190,7 @@ func (d Deps) createCapacityPlan(ctx context.Context, in createPlanInput) (capac
 func (d Deps) publishCapacityPlan(ctx context.Context, in planIDInput) (capacityPlanOutput, error) {
 	plan, err := d.PublishCapacityPlan.Handle(ctx, in.ID)
 	if err != nil {
-		return capacityPlanOutput{}, mapError(err)
+		return capacityPlanOutput{}, mapError(ctx, err)
 	}
 	return toCapacityPlanOutput(plan), nil
 }
@@ -198,10 +198,10 @@ func (d Deps) publishCapacityPlan(ctx context.Context, in planIDInput) (capacity
 func (d Deps) getCapacityPlan(ctx context.Context, in planIDInput) (capacityPlanOutput, error) {
 	plan, err := d.CapacityPlans.FindByID(ctx, in.ID)
 	if err != nil {
-		return capacityPlanOutput{}, mapError(err)
+		return capacityPlanOutput{}, mapError(ctx, err)
 	}
 	if plan == nil {
-		return capacityPlanOutput{}, mapError(usecases.ErrCapacityPlanNotFound)
+		return capacityPlanOutput{}, mapError(ctx, usecases.ErrCapacityPlanNotFound)
 	}
 	return toCapacityPlanOutput(plan), nil
 }

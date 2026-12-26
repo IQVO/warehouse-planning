@@ -10,6 +10,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/warehouse-planning/internal/application/ports"
 	"github.com/claudioed/warehouse-planning/internal/application/usecases"
 	"github.com/claudioed/warehouse-planning/internal/domain/processflow"
@@ -153,10 +154,11 @@ func (c *ProcessFlowConsumer) HandleMessage(ctx context.Context, value []byte) e
 	default:
 		return nil
 	}
-	flow, err := flowFrom(e.Time(), e.DataAs)
+	flow, err := flowFrom(e.Time(), safeDataAs(e))
 	if err != nil {
 		c.count(ctx, ports.ProcessFlowRejected)
-		c.Logger.WarnContext(ctx, "rejected process-path-management flow event", "event_id", sanitizeLog(e.ID()), "type", sanitizeLog(e.Type()), "error", sanitizeErr(err))
+		kafkaspan.Fail(ctx, "rejected process-path-management flow event")
+		c.Logger.WarnContext(ctx, "rejected process-path-management flow event", "event_id", sanitizeLog(e.ID()), "type", sanitizeLog(e.Type()), "error", describeErr(err))
 		return poisonError(fmt.Sprintf("%s %s", e.Type(), e.ID()), err)
 	}
 
