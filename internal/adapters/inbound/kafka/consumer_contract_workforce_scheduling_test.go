@@ -55,6 +55,9 @@ var workforceSchedulingIgnoredTypes = []string{
 	"com.warehouse.wms.workforce-scheduling.schedule.AssociateUnscheduled",
 	"com.warehouse.wms.workforce-scheduling.coverage.CoverageGapDetected",
 	"com.warehouse.wms.workforce-scheduling.adherence.ScheduleAdherenceMissed",
+	// changed because the producer now publishes it: an approved time-off window is the producer's own roster rule and
+	// this service plans from the shifts it is told about (ShiftScheduled and ShiftCancelled), so it does not consume it.
+	"com.warehouse.wms.workforce-scheduling.timeoff.TimeOffApproved",
 }
 
 // newShiftContractHarness wires the REAL ScheduledShiftConsumer over the memory
