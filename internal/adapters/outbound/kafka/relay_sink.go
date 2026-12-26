@@ -6,6 +6,7 @@ import (
 
 	segmentio "github.com/segmentio/kafka-go"
 
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/warehouse-planning/internal/application/outbox"
 )
 
@@ -61,7 +62,17 @@ func (s *RelaySink) Send(ctx context.Context, msgs ...outbox.Message) error {
 		}
 		out[i] = segmentio.Message{Topic: m.Topic, Key: m.Key, Value: m.Value, Headers: headers}
 	}
-	if err := s.writer.WriteMessages(ctx, out...); err != nil {
+	// One producer span per message, child of the context stored in the row.
+	// A row stored without a context is relayed unchanged.
+	ends := make([]func(error), len(out))
+	for i := range out {
+		ends[i] = kafkaspan.Relay(ctx, &out[i])
+	}
+	err := s.writer.WriteMessages(ctx, out...)
+	for _, end := range ends {
+		end(err)
+	}
+	if err != nil {
 		return fmt.Errorf("kafka relay sink: write %d message(s): %w", len(out), err)
 	}
 	return nil

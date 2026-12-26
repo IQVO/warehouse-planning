@@ -139,7 +139,7 @@ func (c *ObservedCapacityConsumer) HandleMessage(ctx context.Context, value []by
 	if e.Type() != typeTaskCompleted {
 		return nil
 	}
-	completion, err := c.completionFrom(e.Subject(), e.Time(), e.DataAs)
+	completion, err := c.completionFrom(e.Subject(), e.Time(), safeDataAs(e))
 	if err != nil {
 		return poisonError(fmt.Sprintf("%s %s", e.Type(), e.ID()), err)
 	}

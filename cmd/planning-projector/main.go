@@ -39,6 +39,7 @@ import (
 	outboundkafka "github.com/claudioed/warehouse-planning/internal/adapters/outbound/kafka"
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/postgres"
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/warehouse-planning/internal/application/errdesc"
 	"github.com/claudioed/warehouse-planning/internal/bootretry"
 )
 
@@ -240,11 +241,12 @@ func setupTelemetry(logger *slog.Logger) (func(context.Context) error, error) {
 	defer cancel()
 	version := getenvOr("SERVICE_VERSION", "dev")
 	endpoint := getenvOr("OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.DefaultOTLPEndpoint)
-	shutdown, err := telemetry.Setup(ctx, projectorServiceName, version, endpoint)
+	serviceName := getenvOr("OTEL_SERVICE_NAME", projectorServiceName)
+	shutdown, err := telemetry.Setup(ctx, serviceName, version, endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry setup: %w", err)
 	}
-	logger.Info("telemetry configured", "service_name", projectorServiceName, "service_version", version,
+	logger.Info("telemetry configured", "service_name", serviceName, "service_version", version,
 		"environment", telemetry.Environment(), "otlp_endpoint", endpoint)
 	return shutdown, nil
 }
@@ -280,5 +282,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl, ReplaceAttr: errdesc.ReplaceAttr})))
 }

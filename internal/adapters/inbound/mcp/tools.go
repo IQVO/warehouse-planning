@@ -219,6 +219,7 @@ func addTool[In, Out any](
 	tool *mcp.Tool,
 	handle func(context.Context, In) (Out, error),
 ) {
+	toolNames.Store(tool.Name, true)
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		out, err := handle(ctx, in)
 		if err != nil {

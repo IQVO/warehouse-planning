@@ -1,12 +1,14 @@
 package a2a
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/claudioed/warehouse-planning/internal/application/errdesc"
 	"github.com/claudioed/warehouse-planning/internal/application/usecases"
 	"github.com/claudioed/warehouse-planning/internal/domain/capacityplan"
 	"github.com/claudioed/warehouse-planning/internal/domain/processcapacity"
@@ -99,7 +101,7 @@ func problemCatalog() []catalogEntry {
 // unrecognised is an internal failure, still answered as a problem -- status
 // 500, infrastructure detail withheld -- so the calling agent always receives
 // a structured, machine-readable result.
-func problemFromUseCase(err error) *problem {
+func problemFromUseCase(ctx context.Context, err error) *problem {
 	for _, entry := range problemCatalog() {
 		if !errors.Is(err, entry.target) {
 			continue
@@ -110,7 +112,7 @@ func problemFromUseCase(err error) *problem {
 		}
 		return newProblem(entry.status, entry.slug, entry.title, detail)
 	}
-	slog.Error("a2a skill failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "a2a skill failed with an unexpected error", "error", logReplacer.Replace(errdesc.Safe(err)))
 	return newProblem(http.StatusInternalServerError, "internal-error", "An unexpected internal error occurred",
 		"the skill failed; see server logs (trace id in the response metadata)")
 }

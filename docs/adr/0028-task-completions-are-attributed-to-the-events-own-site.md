@@ -35,7 +35,9 @@ compares a plan against the wrong site's throughput.
 The pinned copy of the producer's contract
 (`internal/adapters/inbound/kafka/testdata/fulfillment-execution.asyncapi.yaml`)
 was refreshed from fulfillment-execution's `origin/develop`; its `TaskCompleted`
-examples now carry `site_id`.
+examples now carry `site_id`. It was refreshed again from the same develop after the producer added the
+`warehouse.facility.events` channel it consumes from facility-layout; this service does not read that channel and
+does not consume anything new from the file: `TaskCompleted` stays the only type acted on.
 
 Alternatives rejected: a per-site consumer group or topic filter (a new
 variable and a consumer per site for nothing the payload does not already

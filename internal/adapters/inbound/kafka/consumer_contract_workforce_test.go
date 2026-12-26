@@ -8,7 +8,9 @@ package kafka
 // PathPlan line. The contract is the PINNED copy of workforce-management's
 // own apis/asyncapi.yaml (testdata/workforce-management.asyncapi.yaml,
 // registered in contracts/pinned.json; the pinned-contracts CI job fails
-// when the copy drifts from IQVO/workforce-management@develop).
+// when the copy drifts from IQVO/workforce-management@develop). The copy was
+// refreshed after the producer documented the workforce-scheduling channel it
+// consumes (warehouse.workforce-scheduling.events): LaborTopic is unchanged.
 //
 // Golden fixtures are the producer spec's OWN examples (a committed PACK
 // line: 3 heads, rate 50, 24 planned hours).

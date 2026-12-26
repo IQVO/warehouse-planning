@@ -33,7 +33,7 @@ func (d Deps) getStorageCapacity(ctx context.Context, in getStorageCapacityInput
 	}
 	capacity, err := d.GetStorageCapacity.Handle(ctx, in.Location)
 	if err != nil {
-		return storageCapacityOutput{}, mapError(err)
+		return storageCapacityOutput{}, mapError(ctx, err)
 	}
 	out := storageCapacityOutput{
 		Location:         capacity.Location,
@@ -76,7 +76,7 @@ func (d Deps) getExpectedDemand(ctx context.Context, in getExpectedDemandInput) 
 	}
 	summary, err := d.GetExpectedDemand.Handle(ctx, in.Location, start, end)
 	if err != nil {
-		return expectedDemandOutput{}, mapError(err)
+		return expectedDemandOutput{}, mapError(ctx, err)
 	}
 	out := expectedDemandOutput{
 		Location:      in.Location,

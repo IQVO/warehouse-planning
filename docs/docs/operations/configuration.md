@@ -70,6 +70,7 @@ of them for this service, so the chart defaults apply in the k3s cluster.
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | no | Comma-separated, trimmed list of browser origins for the CORS middleware (methods `GET`, `POST`, `PUT`). Standalone `web/` dev on port 5190 needs `http://localhost:5190`. In the cluster, Kong's CORS plugin answers browsers. | `config.corsAllowedOrigins` (rendered only when set) | `internal/adapters/inbound/http/process_capacity_handler.go` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | no | OTLP/gRPC endpoint (host:port, insecure) for traces and metrics. Export never blocks boot: a missing Collector only drops telemetry. | `otel.endpoint`, rendered while `otel.enabled` | `cmd/api/main.go`, `internal/adapters/outbound/telemetry/telemetry.go` |
 | `SERVICE_VERSION` | `dev` | no | OTel `service.version` resource attribute. | `image.tag` (else the chart `appVersion`) | `cmd/api/main.go` |
+| `OTEL_SERVICE_NAME` | `warehouse-planning` | no | OTel `service.name`. | `otel.serviceName` plus the component suffix | `cmd/api/` |
 | `ENVIRONMENT` | `local` | no | OTel `deployment.environment.name` resource attribute. | `environment` | `internal/adapters/outbound/telemetry/telemetry.go` |
 
 ## `cmd/mcp` (MCP server)
@@ -86,6 +87,7 @@ relay. Its plan tools write outbox rows that the `cmd/api` relay drains.
 | `MIGRATIONS_PATH` | `internal/adapters/outbound/postgres/migrations` | no | As for `cmd/api`. | `config.migrationsPath` | `cmd/mcp/main.go` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | no | As for `cmd/api`. The service name is `warehouse-planning-mcp`. | `otel.endpoint`, rendered while `otel.enabled` | `cmd/mcp/main.go` |
 | `SERVICE_VERSION` | `dev` | no | As for `cmd/api`. | `image.tag` | `cmd/mcp/main.go` |
+| `OTEL_SERVICE_NAME` | `warehouse-planning-mcp` | no | OTel `service.name`. | `otel.serviceName` plus the component suffix | `cmd/mcp/` |
 | `ENVIRONMENT` | `local` | no | As for `cmd/api`. | `environment` | `internal/adapters/outbound/telemetry/telemetry.go` |
 
 ## `cmd/a2a` (A2A agent)
@@ -107,6 +109,7 @@ listener.
 | `MIGRATIONS_PATH` | `internal/adapters/outbound/postgres/migrations` | no | As for `cmd/api`. | `config.migrationsPath` | `cmd/a2a/main.go` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | no | As for `cmd/api`. The service name is `warehouse-planning-a2a`. | `otel.endpoint`, rendered while `otel.enabled` | `cmd/a2a/main.go` |
 | `SERVICE_VERSION` | `dev` | no | As for `cmd/api`. | `image.tag` | `cmd/a2a/main.go` |
+| `OTEL_SERVICE_NAME` | `warehouse-planning-a2a` | no | OTel `service.name`. | `otel.serviceName` plus the component suffix | `cmd/a2a/` |
 | `ENVIRONMENT` | `local` | no | As for `cmd/api`. | `environment` | `internal/adapters/outbound/telemetry/telemetry.go` |
 
 ## `cmd/planning-projector` (analytics writer)
@@ -126,6 +129,7 @@ exits non-zero when a required variable is missing. It then calls
 | `LOG_LEVEL` | `info` | no | As for `cmd/mcp`. | `config.logLevel` | `cmd/planning-projector/main.go` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | no | As for `cmd/api`. The service name is `warehouse-planning-projector`. | `otel.endpoint`, rendered while `otel.enabled` | `cmd/planning-projector/main.go` |
 | `SERVICE_VERSION` | `dev` | no | As for `cmd/api`. | `image.tag` | `cmd/planning-projector/main.go` |
+| `OTEL_SERVICE_NAME` | `warehouse-planning-projector` | no | OTel `service.name`. | `otel.serviceName` plus the component suffix | `cmd/planning-projector/` |
 | `ENVIRONMENT` | `local` | no | As for `cmd/api`. | `environment` | `internal/adapters/outbound/telemetry/telemetry.go` |
 
 ## `cmd/planning-reports` (analytics reader)
@@ -137,6 +141,7 @@ exits non-zero when a required variable is missing. It then calls
 | `LOG_LEVEL` | `info` | no | As for `cmd/mcp`. | `config.logLevel` | `cmd/planning-reports/main.go` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | no | As for `cmd/api`. The service name is `warehouse-planning-reports`. | `otel.endpoint`, rendered while `otel.enabled` | `cmd/planning-reports/main.go` |
 | `SERVICE_VERSION` | `dev` | no | As for `cmd/api`. | `image.tag` | `cmd/planning-reports/main.go` |
+| `OTEL_SERVICE_NAME` | `warehouse-planning-reports` | no | OTel `service.name`. | `otel.serviceName` plus the component suffix | `cmd/planning-reports/` |
 | `ENVIRONMENT` | `local` | no | As for `cmd/api`. | `environment` | `internal/adapters/outbound/telemetry/telemetry.go` |
 
 ## Fixed in code (no variable)

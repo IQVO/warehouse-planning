@@ -141,7 +141,7 @@ func (c *LaborStandardConsumer) HandleMessage(ctx context.Context, value []byte)
 	if e.Type() != typeLaborStandardDefined && e.Type() != typeLaborStandardRevised {
 		return nil
 	}
-	standard, err := standardFrom(e.Time(), e.DataAs)
+	standard, err := standardFrom(e.Time(), safeDataAs(e))
 	if err != nil {
 		return poisonError(fmt.Sprintf("%s %s", e.Type(), e.ID()), err)
 	}

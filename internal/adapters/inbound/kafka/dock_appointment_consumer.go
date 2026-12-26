@@ -182,13 +182,13 @@ func (c *DockAppointmentConsumer) HandleMessage(ctx context.Context, value []byt
 	var appt inbound.Appointment
 	switch e.Type() {
 	case typeDockAppointmentBooked:
-		appt, err = bookedFrom(e.Subject(), e.Time(), e.DataAs)
+		appt, err = bookedFrom(e.Subject(), e.Time(), safeDataAs(e))
 	case typeDockAppointmentRescheduled:
-		appt, err = rescheduledFrom(e.Subject(), e.Time(), e.DataAs)
+		appt, err = rescheduledFrom(e.Subject(), e.Time(), safeDataAs(e))
 	case typeDockAppointmentCancelled:
-		appt, err = cancelledFrom(e.Subject(), e.Time(), e.DataAs)
+		appt, err = cancelledFrom(e.Subject(), e.Time(), safeDataAs(e))
 	case typeDockAppointmentNoShow:
-		appt, err = noShowFrom(e.Subject(), e.Time(), e.DataAs)
+		appt, err = noShowFrom(e.Subject(), e.Time(), safeDataAs(e))
 	default:
 		return nil
 	}

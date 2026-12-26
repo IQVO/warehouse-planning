@@ -34,6 +34,8 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 )
 
 // domainMaxHandlerAttempts bounds a domain consumer's in-loop retry of a
@@ -103,5 +105,9 @@ func publishDeadLetter(ctx context.Context, w DeadLetterWriter, dlqTopic string,
 		kafkago.Header{Key: "x-dlq-error", Value: []byte(cause.Error())},
 		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
-	return writeDLQ(ctx, w, kafkago.Message{Topic: dlqTopic, Key: msg.Key, Value: msg.Value, Headers: headers})
+	out := kafkago.Message{Topic: dlqTopic, Key: msg.Key, Value: msg.Value, Headers: headers}
+	spanCtx, end := kafkaspan.DeadLetter(ctx, dlqTopic, &out)
+	err := writeDLQ(spanCtx, w, out)
+	end(err)
+	return err
 }

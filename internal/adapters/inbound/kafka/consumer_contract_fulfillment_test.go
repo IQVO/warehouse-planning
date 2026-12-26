@@ -9,7 +9,9 @@ package kafka
 // of fulfillment-execution's own apis/asyncapi.yaml
 // (testdata/fulfillment-execution.asyncapi.yaml, registered in
 // contracts/pinned.json; the pinned-contracts CI job fails when the copy
-// drifts from IQVO/fulfillment-execution@develop).
+// drifts from IQVO/fulfillment-execution@develop). The copy was refreshed after
+// the producer documented the facility-layout channel it consumes
+// (warehouse.facility.events): nothing this consumer reads changed.
 //
 // Golden fixtures are the producer spec's OWN examples (PICK, RELOCATE and
 // REPLENISH completions).

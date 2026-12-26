@@ -12,6 +12,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/warehouse-planning/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/warehouse-planning/internal/analytics/report"
 )
 
@@ -157,18 +158,18 @@ func (c *AnalyticsConsumer) handle(ctx context.Context, msg kafkago.Message) err
 // PlanEvent. Every error is deterministic (the same bytes can never pass).
 func toPlanEvent(kind report.Kind, evt ce.Event) (report.PlanEvent, error) {
 	var d planData
-	if err := evt.DataAs(&d); err != nil {
+	if err := safeDataAs(evt)(&d); err != nil {
 		return report.PlanEvent{}, fmt.Errorf("decode %s data: %w", kind, err)
 	}
 	switch {
 	case d.PlanID == "" || d.PlanID != evt.Subject():
-		return report.PlanEvent{}, fmt.Errorf("%s %s: plan_id %q does not match subject %q", kind, evt.ID(), d.PlanID, evt.Subject())
+		return report.PlanEvent{}, fmt.Errorf("%s %s: plan_id does not match the subject", kind, evt.ID())
 	case d.WarehouseID == "" || d.Location == "":
 		return report.PlanEvent{}, fmt.Errorf("%s %s: warehouse_id and location are required", kind, evt.ID())
 	case evt.Time().IsZero():
 		return report.PlanEvent{}, fmt.Errorf("%s %s: time is required", kind, evt.ID())
 	case d.Shortage != nil && *d.Shortage < 0:
-		return report.PlanEvent{}, fmt.Errorf("%s %s: shortage %v is negative", kind, evt.ID(), *d.Shortage)
+		return report.PlanEvent{}, fmt.Errorf("%s %s: shortage is negative", kind, evt.ID())
 	}
 	at := evt.Time().UTC()
 	e := report.PlanEvent{
@@ -198,7 +199,7 @@ func (c *AnalyticsConsumer) skipped(ctx context.Context, msg kafkago.Message, ca
 	}
 	if emit, suppressed := c.skips.allow(); emit {
 		defaultLogger(c.Logger).WarnContext(ctx, "analytics: skipping message that is not a CloudEvents 1.0 event (further skips are counted, not logged, until the next interval)",
-			"error", sanitizeErr(cause), "topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "suppressed_since_last_warning", suppressed)
+			"error", describeErr(cause), "topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "suppressed_since_last_warning", suppressed)
 	}
 }
 
@@ -208,14 +209,19 @@ func (c *AnalyticsConsumer) skipped(ctx context.Context, msg kafkago.Message, ca
 // is never lost.
 func (c *AnalyticsConsumer) deadLetter(ctx context.Context, msg kafkago.Message, cause error) error {
 	defaultLogger(c.Logger).ErrorContext(ctx, "analytics: dead-lettering a message that can never be projected",
-		"error", sanitizeErr(cause), "dlq_topic", c.DLQTopic, "partition", msg.Partition, "offset", msg.Offset)
+		"error", describeErr(cause), "dlq_topic", c.DLQTopic, "partition", msg.Partition, "offset", msg.Offset)
 	headers := append([]kafkago.Header{}, msg.Headers...)
 	headers = append(headers,
 		kafkago.Header{Key: "x-dlq-source-topic", Value: []byte(msg.Topic)},
 		kafkago.Header{Key: "x-dlq-error", Value: []byte(cause.Error())},
 		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
-	if err := writeDLQ(ctx, c.DLQ, kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}); err != nil {
+	kafkaspan.Fail(ctx, describeErr(cause))
+	out := kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}
+	spanCtx, end := kafkaspan.DeadLetter(ctx, c.DLQTopic, &out)
+	err := writeDLQ(spanCtx, c.DLQ, out)
+	end(err)
+	if err != nil {
 		return fmt.Errorf("analytics: publish to dead-letter topic %s: %w", c.DLQTopic, err)
 	}
 	return nil
