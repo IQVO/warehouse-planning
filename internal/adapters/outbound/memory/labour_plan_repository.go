@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/claudioed/warehouse-planning/internal/domain/labourplan"
 )
@@ -91,6 +92,40 @@ func (r *LabourPlanRepo) List(_ context.Context, siteID, shiftID, afterPathID st
 		out = append(out, p)
 	}
 	return out, more, nil
+}
+
+// CoveringPlan implements ports.CoveringLabourPlanFinder.
+func (r *LabourPlanRepo) CoveringPlan(_ context.Context, siteID, pathID string, at time.Time) (*labourplan.Plan, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var best *storedPlan
+	for k, s := range r.store {
+		if k.siteID == siteID && k.pathID == pathID && s.covers(at) && (best == nil || s.laterThan(*best)) {
+			best = &s
+		}
+	}
+	if best == nil {
+		return nil, false, nil
+	}
+	p, err := labourplan.Rehydrate(best.spec, best.version)
+	if err != nil {
+		return nil, false, err
+	}
+	return p, true, nil
+}
+
+// covers: the plan's shift window [shift_start, shift_start+hours) holds at.
+func (s storedPlan) covers(at time.Time) bool {
+	start := s.spec.ShiftStart
+	return start != nil && !start.After(at) && labourplan.ShiftEnd(*start, s.spec.Hours).After(at)
+}
+
+// laterThan orders covering plans: later shift_start, then greater shift id.
+func (s storedPlan) laterThan(o storedPlan) bool {
+	if s.spec.ShiftStart.Equal(*o.spec.ShiftStart) {
+		return s.spec.ShiftID > o.spec.ShiftID
+	}
+	return s.spec.ShiftStart.After(*o.spec.ShiftStart)
 }
 
 // Snapshot implements Snapshotter.

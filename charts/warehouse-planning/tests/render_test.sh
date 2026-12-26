@@ -251,4 +251,18 @@ grep -A2 'readinessProbe:' <<<"$infra_api" | grep -q 'path: /readyz' || fail "th
 helm template "$release" "$chart_dir" "${infra[@]}" --show-only templates/reports-deployment.yaml \
   | grep -A3 'readinessProbe:' | grep -q 'path: /readyz' || fail "the reports readinessProbe must be /readyz"
 
+# ADR 0031: the shift projection is off by default and renders nothing; its
+# values reach the ConfigMap when set.
+configmap="$(helm template "$release" "$chart_dir" "${base[@]}" --show-only templates/configmap.yaml)"
+for env in SHIFT_PROJECTION_INTERVAL PATH_BACKLOG_CONSUMER_GROUP PATH_HEADCOUNT_CONSUMER_GROUP SHIFT_PROJECTION_PLAN_RATE_FALLBACK; do
+  if grep -q "$env" <<<"$configmap"; then fail "$env is rendered by default"; fi
+done
+configmap="$(helm template "$release" "$chart_dir" "${base[@]}" --show-only templates/configmap.yaml \
+  --set shiftProjection.interval=1m --set shiftProjection.backlogConsumerGroup=g-backlog \
+  --set shiftProjection.headcountConsumerGroup=g-heads --set shiftProjection.planRateFallback=true)"
+for line in 'SHIFT_PROJECTION_INTERVAL: "1m"' 'PATH_BACKLOG_CONSUMER_GROUP: "g-backlog"' \
+  'PATH_HEADCOUNT_CONSUMER_GROUP: "g-heads"' 'SHIFT_PROJECTION_PLAN_RATE_FALLBACK: "true"'; do
+  grep -q "$line" <<<"$configmap" || fail "the ConfigMap lacks $line"
+done
+
 echo "PASS: warehouse-planning chart render assertions"

@@ -11,6 +11,11 @@ import (
 	"testing"
 	"time"
 
+	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/memory"
+	"github.com/claudioed/warehouse-planning/internal/application/usecases"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	tckafka "github.com/testcontainers/testcontainers-go/modules/kafka"
@@ -150,4 +155,40 @@ func startPostgresPool(t *testing.T) (string, *pgxpool.Pool) {
 	t.Cleanup(pool.Close)
 
 	return databaseURL, pool
+}
+
+// A PathBacklogObserved on a real broker reaches the local copy through the
+// consumer's own constructor (topic, group, reader configuration).
+func TestPathBacklogConsumer_Integration_RealKafka(t *testing.T) {
+	brokers := startKafkaBroker(t)
+	createTopic(t, brokers, kafkaconsumer.WorkPlanningTopic)
+	publishMessages(t, brokers, kafkaconsumer.WorkPlanningTopic, kafkago.Message{Key: []byte("S1/pick"), Value: []byte(
+		`{"specversion":"1.0","id":"itest-backlog-1","source":"/warehouse/wes-work-planning",` +
+			`"type":"com.warehouse.wes.work-planning.workpool.PathBacklogObserved","subject":"S1/pick",` +
+			`"time":"2026-12-26T12:00:00Z","datacontenttype":"application/json","data":{"site_id":"S1","path_id":"pick",` +
+			`"observed_at":"2026-12-26T12:00:00Z","version":1,"window_seconds":1800,"completed_units":2,"buckets":[]}}`)})
+
+	store, seen := memory.NewShiftProjectionStore(), memory.NewProcessedEventRepo()
+	consumer := kafkaconsumer.NewPathBacklogConsumer(brokers, uniqueGroupID("path-backlog"),
+		&usecases.RecordPathBacklog{UoW: memory.NewUnitOfWork(store, seen), ProcessedEvents: seen, Store: store}, testLogger())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = consumer.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+		_ = consumer.Close()
+	}()
+
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if keys, err := store.Keys(ctx); err == nil && len(keys) == 1 {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Fatal("PathBacklogObserved on a real topic was never applied")
 }

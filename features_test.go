@@ -109,6 +109,9 @@ type world struct {
 	// doc holds the documentation-derived steps' state; see
 	// steps_doc_rules_test.go.
 	doc docRulesState
+
+	// sp is the shift projection (features_shift_projection_test.go).
+	sp shiftState
 }
 
 // start builds the composition root the way cmd/ would, but with the
@@ -145,7 +148,10 @@ func (w *world) start() {
 	w.io = newInboundObservedState()
 	w.ls = newLabourState()
 	w.doc = newDocRulesState()
+	w.sp = newShiftState()
 	s := &inboundhttp.Server{
+		GetShiftProjection: &usecases.GetShiftProjection{Store: w.sp.store},
+
 		RegisterProcessCapacityConstraint: &usecases.RegisterProcessCapacityConstraint{
 			Repo: repo,
 			// The aggregate's ProcessCapacityRegistered /
@@ -734,4 +740,5 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	registerSupersedeSteps(sc, w)
 	registerDriftSteps(sc, w)
 	registerDocRulesSteps(sc, w)
+	registerShiftProjectionSteps(sc, w)
 }
