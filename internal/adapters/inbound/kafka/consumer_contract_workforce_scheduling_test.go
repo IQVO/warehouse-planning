@@ -55,6 +55,7 @@ var workforceSchedulingIgnoredTypes = []string{
 	"com.warehouse.wms.workforce-scheduling.schedule.AssociateUnscheduled",
 	"com.warehouse.wms.workforce-scheduling.coverage.CoverageGapDetected",
 	"com.warehouse.wms.workforce-scheduling.adherence.ScheduleAdherenceMissed",
+	"com.warehouse.wms.workforce-scheduling.timeoff.TimeOffApproved",
 }
 
 // newShiftContractHarness wires the REAL ScheduledShiftConsumer over the memory
@@ -134,7 +135,7 @@ func TestPinnedChannelEveryMessageConsumedOrIgnored_WorkforceScheduling(t *testi
 // are skipped, without an error and with nothing stored, each one on a fresh
 // consumer and once more after a shift was stored.
 func TestRosterEventsIgnored_WorkforceScheduling(t *testing.T) {
-	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected, scheduleAdherenceMissed} {
+	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected, scheduleAdherenceMissed, "TimeOffApproved"} {
 		examples := workforceSchedulingExamples(t, message)
 		if len(examples) == 0 {
 			t.Fatalf("pinned spec carries no example for %s", message)
