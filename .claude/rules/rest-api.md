@@ -365,3 +365,8 @@ is half-open `[window_start, window_end)`.
 
 - A static sub-resource read under a collection (e.g. `GET /capacity-plans/comparisons`) is registered beside `/{id}`; chi matches the static segment first, so the word is never read as an id. A handler test pins that it never reaches `GET /{id}`.
 - A read that answers from stored aggregates only (comparisons) must not recompute: it returns the figures as stored, so it is reproducible, and carries `x-pagination-exempt: view` when it returns a bounded set (2..5 items).
+
+## Shift projection (ADR 0031)
+
+`GET /sites/{siteId}/shift-projection`: 200 with `paths: []` when nothing is known; 503
+`shift-projection-unavailable` when the store cannot be read.

@@ -99,6 +99,7 @@ Held equal to `allProblemTypes()` by
 | `throughput-not-finite` | 422 | FINAL |
 | `missing-planned-heads` | 422 | RETRYABLE |
 | `labour-plan-not-found` | 404 | RETRYABLE |
+| `shift-projection-unavailable` | 503 | RETRYABLE |
 | `scheduled-shift-unknown` | 422 | RETRYABLE |
 | `scheduled-shift-site-mismatch` | 422 | FINAL |
 | `scheduled-shift-cancelled` | 409 | FINAL |

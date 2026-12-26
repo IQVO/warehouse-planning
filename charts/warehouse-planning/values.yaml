@@ -558,3 +558,12 @@ analytics:
 # Deliberately NOT here: external routing to the reports Service (this chart
 # routes only the main REST API; warehouse-infra owns edge routing) and any
 # metrics endpoint (the analytics processes expose none).
+
+# The in-shift projection (docs/adr/0031). Everything empty = off: no consumer,
+# no pass, nothing rendered. Set both groups and an interval (e.g. "1m") to
+# turn it on.
+shiftProjection:
+  interval: ""
+  backlogConsumerGroup: ""
+  headcountConsumerGroup: ""
+  planRateFallback: false

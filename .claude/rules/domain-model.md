@@ -269,3 +269,9 @@ checked in here).
   `site_id` and `shift_id` are matched as sent.
 - Value types used by a port live in the domain (e.g. `labourplan.Commitment`):
   `TestHexagonalArchitecture` rejects structs in `internal/application/ports`.
+
+## Shift projection (ADR 0031)
+
+`internal/domain/shiftprojection`: per (site, path), cumulative backlog by cutoff against observed rate x working
+heads. States `OK`, `AT_RISK`, `UNKNOWN`, `STALE`; alerts latch per cutoff. Events `PathProjectionUpdated`,
+`CutoffAtRisk`, `CutoffRiskCleared`. Heads only, never associates; it moves nobody.
