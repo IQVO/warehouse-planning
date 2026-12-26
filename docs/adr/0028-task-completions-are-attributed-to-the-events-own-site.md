@@ -37,7 +37,10 @@ The pinned copy of the producer's contract
 was refreshed from fulfillment-execution's `origin/develop`; its `TaskCompleted`
 examples now carry `site_id`. It was refreshed again from the same develop after the producer added the
 `warehouse.facility.events` channel it consumes from facility-layout; this service does not read that channel and
-does not consume anything new from the file: `TaskCompleted` stays the only type acted on.
+does not consume anything new from the file: `TaskCompleted` stays the only type acted on. It was refreshed a third time after the producer added
+`TaskLeaseReleased` to `warehouse.fulfillment.events` (published only with `EQUIPMENT_REQUIREMENTS=on`): a leased
+task went back to the pool, a fact that is not a completion, so it is deliberately ignored (named in the contract
+test, its example runs through the real handler and is skipped without error). `TaskCompleted` is unchanged.
 
 Alternatives rejected: a per-site consumer group or topic filter (a new
 variable and a consumer per site for nothing the payload does not already
