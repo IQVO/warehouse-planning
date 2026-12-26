@@ -24,6 +24,7 @@ import (
 	inboundhttp "github.com/claudioed/warehouse-planning/internal/adapters/inbound/http"
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/analyticsstore"
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/warehouse-planning/internal/application/errdesc"
 	"github.com/claudioed/warehouse-planning/internal/bootretry"
 )
 
@@ -121,7 +122,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl, ReplaceAttr: errdesc.ReplaceAttr})))
 }
 
 func getenv(key, fallback string) string {
