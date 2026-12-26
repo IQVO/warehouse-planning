@@ -10,6 +10,7 @@ import (
 
 	inboundhttp "github.com/claudioed/warehouse-planning/internal/adapters/inbound/http"
 	"github.com/claudioed/warehouse-planning/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/warehouse-planning/internal/application/errdesc"
 )
 
 // serviceVersion is this binary's OTel service.version resource
@@ -63,5 +64,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl, ReplaceAttr: errdesc.ReplaceAttr})))
 }
