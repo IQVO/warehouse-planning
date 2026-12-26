@@ -11,7 +11,11 @@ package kafka
 // contracts/pinned.json; the pinned-contracts CI job fails when the copy
 // drifts from IQVO/fulfillment-execution@develop). The copy was refreshed after
 // the producer documented the facility-layout channel it consumes
-// (warehouse.facility.events): nothing this consumer reads changed.
+// (warehouse.facility.events) and again after it added TaskLeaseReleased
+// (ADR 0076, published only with EQUIPMENT_REQUIREMENTS=on) to this very
+// topic: TaskCompleted, the only type read here, is byte for byte unchanged,
+// and TaskLeaseReleased is deliberately ignored (see
+// TestDeliberatelyIgnoredMessages_Fulfillment).
 //
 // Golden fixtures are the producer spec's OWN examples (PICK, RELOCATE and
 // REPLENISH completions).
@@ -150,6 +154,43 @@ func TestUnknownAttributesTolerated_Fulfillment(t *testing.T) {
 
 	if err := consumer.HandleMessage(ctx, goldenJSON(t, map[string]any{"task_id": "task-legacy"})); !isPoison(err) {
 		t.Errorf("non-CloudEvents message returned %v, want the poison marker (the DLQ trigger)", err)
+	}
+}
+
+// deliberatelyIgnoredFulfillment names the messages the producer documents on
+// FulfillmentTopic that this consumer does NOT act on, with the reason. A new
+// message on the pinned channel must be added here (and its example passes
+// through the real handler) or the channel guard below fails.
+var deliberatelyIgnoredFulfillment = map[string]string{
+	"TaskLeaseReleased": "a lease went back to the pool; observed capacity counts completions only, and the follow-up TaskAvailable carries no completion",
+}
+
+// E5: every message named as deliberately ignored is documented on the
+// subscribed channel, and each of its producer examples runs through the REAL
+// cloudevents.Decode and ObservedCapacityConsumer.HandleMessage as "not ours":
+// no error, no DLQ, nothing recorded.
+func TestDeliberatelyIgnoredMessages_Fulfillment(t *testing.T) {
+	doc := loadPinnedAsyncAPI(t, pinnedFulfillmentSpec)
+	onChannel := map[string]bool{}
+	for _, name := range doc.channelMessageRefs(t, FulfillmentTopic, "subscribe") {
+		onChannel[name] = true
+	}
+	for name, reason := range deliberatelyIgnoredFulfillment {
+		if !onChannel[name] {
+			t.Errorf("%s is named as ignored (%s) but the pinned spec no longer lists it on %s", name, reason, FulfillmentTopic)
+			continue
+		}
+		for _, ex := range fulfillmentGoldenExamples(t, name) {
+			t.Run(name+"/"+ex.Name, func(t *testing.T) {
+				consumer, repo := newObservedContractHarness()
+				if err := consumer.HandleMessage(context.Background(), goldenJSON(t, ex.Payload)); err != nil {
+					t.Fatalf("an ignored type must be skipped without error, got %v", err)
+				}
+				if repo.Tasks() != 0 {
+					t.Errorf("ignored %s recorded %d completions", name, repo.Tasks())
+				}
+			})
+		}
 	}
 }
 
