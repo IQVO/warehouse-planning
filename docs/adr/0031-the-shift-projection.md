@@ -14,6 +14,10 @@ Two producers now publish what that needs, as full snapshots with a per-key vers
 - workforce-management `PathHeadcountSampled` (its ADR 0049): working and on-break heads per (site, path). Counts
   only.
 
+The pinned wes-work-planning spec was refreshed after that producer added the count channel it consumes
+(`warehouse.inventory.events`) and an optional `count` block on `WorkReleased`: `PathBacklogObserved` is unchanged
+and this context reads nothing else from the producer's topic.
+
 This context owns the labour plan (rate, installed stations, shift window), the other input.
 
 ## Decision
