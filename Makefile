@@ -28,7 +28,7 @@ COVERAGE_THRESHOLD := 90
 # workloadforecast; PBT.md "Model-based coverage"), every other domain package
 # with logic, and the analytics report; idempotency and pagecursor are plain
 # value structs with no statement to mutate.
-MUTATION_FAST_PKGS := ./internal/domain/capacityplan ./internal/domain/processcapacity ./internal/domain/labourplan ./internal/domain/workloadforecast ./internal/domain/processpath ./internal/domain/processflow ./internal/domain/demand ./internal/domain/inbound ./internal/domain/laborstandard ./internal/domain/scheduledshift ./internal/domain/observed ./internal/analytics/report
+MUTATION_FAST_PKGS := ./internal/domain/capacityplan ./internal/domain/processcapacity ./internal/domain/labourplan ./internal/domain/workloadforecast ./internal/domain/processpath ./internal/domain/processflow ./internal/domain/demand ./internal/domain/inbound ./internal/domain/laborstandard ./internal/domain/scheduledshift ./internal/domain/observed ./internal/domain/shiftprojection ./internal/analytics/report
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 

@@ -327,6 +327,54 @@ interactions:
       purpose: Analytics copy of LabourPlanDriftDetected for the reports read model and the data platform.
       criticality: best-effort
       onFailure: outbox-retry
+  - id: project-shift-publish-path-projection-updated
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.shiftprojection.PathProjectionUpdated }
+    business:
+      capability: planning.shift-projection
+      process: in-shift-projection
+      useCase: ProjectShift
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.work-planning.workpool.PathBacklogObserved, actor: system }
+      purpose: Say per path whether the open backlog will make its cutoffs.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: project-shift-publish-cutoff-at-risk
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.shiftprojection.CutoffAtRisk }
+    business:
+      capability: planning.shift-projection
+      process: in-shift-projection
+      useCase: ProjectShift
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.work-planning.workpool.PathBacklogObserved, actor: system }
+      purpose: Alert that a cutoff is projected to be missed.
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: project-shift-publish-cutoff-risk-cleared
+    technology: event.publish
+    operation:
+      asset: warehouse-planning/asyncapi
+      id: receiveWarehousePlanningEvents
+      effect: write
+      event: { channel: warehouse.warehouse-planning.events, type: com.warehouse.wes.warehouse-planning.shiftprojection.CutoffRiskCleared }
+    business:
+      capability: planning.shift-projection
+      process: in-shift-projection
+      useCase: ProjectShift
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.work-planning.workpool.PathBacklogObserved, actor: system }
+      purpose: Withdraw a cutoff alert.
+      criticality: best-effort
+      onFailure: outbox-retry
 
 subscriptions:
   - id: consume-workforce-management-shift-plan-committed
@@ -450,3 +498,31 @@ subscriptions:
       process: labour-requirement-planning
       useCases: [RecordScheduledShift]
       purpose: Keep the local copy of the dated shift calendar a labour plan fills its shift window from (ADR 0029).
+  - id: consume-wes-work-planning-path-backlog
+    operation:
+      asset: wes-work-planning/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/wes-work-planning.asyncapi.yaml
+      id: consumeWorkPlanningEvents
+      consumerOperation: consumePathBacklogEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.work-planning.events
+        types:
+          - com.warehouse.wes.work-planning.workpool.PathBacklogObserved
+    business:
+      capability: planning.shift-projection
+      process: in-shift-projection
+      useCases: [RecordPathBacklog]
+      purpose: Keep the open work per path and cutoff (ADR 0031).
+  - id: consume-workforce-management-path-headcount
+    operation:
+      asset: workforce-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/workforce-management.asyncapi.yaml
+      id: consumeWorkforceEvents
+      consumerOperation: consumeShiftPlanCommitted   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.workforce.events
+        types:
+          - com.warehouse.wes.workforce-management.assignment.PathHeadcountSampled
+    business:
+      capability: planning.shift-projection
+      process: in-shift-projection
+      useCases: [RecordPathHeadcount]
+      purpose: Keep the heads working per path, as counts (ADR 0031).

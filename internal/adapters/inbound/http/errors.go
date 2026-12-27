@@ -66,6 +66,8 @@ var (
 	problemIdempotencyKeyInvalid     = problemInfo{slug: "idempotency-key-invalid", title: "The Idempotency-Key header is malformed", class: replayFinal}
 	problemIdempotencyKeyReused      = problemInfo{slug: "idempotency-key-reused", title: "Idempotency-Key was already used with a different request", class: replayFinal}
 
+	problemShiftProjectionUnavailable = problemInfo{slug: "shift-projection-unavailable", title: "The shift projection could not be read", class: replayRetryable}
+
 	problemMalformedShiftStart      = problemInfo{slug: "malformed-shift-start", title: "shift_start must be an RFC3339 timestamp", class: replayFinal}
 	problemMissingInstalledStations = problemInfo{slug: "missing-installed-stations", title: "installed_stations is required", class: replayFinal}
 	problemMissingSiteID            = problemInfo{slug: "missing-site-id", title: "site_id is required", class: replayFinal}
@@ -281,6 +283,8 @@ func standaloneProblems() []standaloneProblem {
 		{http.StatusNotFound, problemResourceNotFound},
 		{http.StatusBadRequest, problemMalformedRequestQuery},
 		{http.StatusBadRequest, problemNULRequestBody},
+
+		{http.StatusServiceUnavailable, problemShiftProjectionUnavailable},
 
 		{http.StatusBadRequest, problemMalformedShiftStart},
 		{http.StatusBadRequest, problemMissingSiteID},

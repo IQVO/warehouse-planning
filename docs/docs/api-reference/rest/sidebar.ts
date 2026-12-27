@@ -268,6 +268,22 @@ const sidebar: SidebarsConfig = {
         },
       ],
     },
+    {
+      type: "category",
+      label: "shift-projection",
+      link: {
+        type: "doc",
+        id: "api-reference/rest/shift-projection",
+      },
+      items: [
+        {
+          type: "doc",
+          id: "api-reference/rest/get-shift-projection",
+          label: "Will each process path of a site finish before its cutoffs",
+          className: "api-method get",
+        },
+      ],
+    },
   ],
 };
 

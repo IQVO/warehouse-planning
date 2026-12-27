@@ -115,6 +115,14 @@ What each consumed event changes is described on
 event (producer use case, partition key, known consumers) is on
 [Domain events](/docs/ddd/domain-events).
 
+## Shift projection (ADR 0031, off by default)
+
+Consumed: `PathBacklogObserved` (`warehouse.work-planning.events`, `PATH_BACKLOG_CONSUMER_GROUP`) and
+`PathHeadcountSampled` (`warehouse.workforce.events`, `PATH_HEADCOUNT_CONSUMER_GROUP`). Published on
+`warehouse.warehouse-planning.events`, keyed `<site_id>/<path_id>`, types
+`com.warehouse.wes.warehouse-planning.shiftprojection.PathProjectionUpdated`, `.CutoffAtRisk` and
+`.CutoffRiskCleared`. Counts only.
+
 ## Example
 
 A `CapacityShortageDetected` event from the spec (12000 orders assigned, 8000

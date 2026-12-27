@@ -16,6 +16,9 @@ import (
 
 // Server holds every use case + read port the HTTP adapter depends on.
 type Server struct {
+	// GetShiftProjection backs GET /sites/{siteId}/shift-projection (ADR 0031).
+	GetShiftProjection *usecases.GetShiftProjection
+
 	RegisterProcessCapacityConstraint *usecases.RegisterProcessCapacityConstraint
 	// ProcessCapacities backs the read-only GET endpoint. It is the same
 	// port RegisterProcessCapacityConstraint writes through -- there is
@@ -169,6 +172,9 @@ func NewRouter(s *Server) http.Handler {
 	}
 	s.registerInboundAndObservedRoutes(r)
 	s.registerRequirementRoutes(r)
+	if s.GetShiftProjection != nil {
+		r.Get("/sites/{siteId}/shift-projection", s.handleGetShiftProjection)
+	}
 	if s.ListProcessPaths != nil {
 		r.Get("/process-paths", s.handleListProcessPaths)
 	}

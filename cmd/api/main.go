@@ -24,6 +24,11 @@
 //	LABOR_STANDARD_CONSUMER_GROUP    stable group id of the labour-standard consumer on labor-performance's topic (REQUIRED, ADR 0022)
 //	PROCESS_FLOW_CONSUMER_GROUP      stable group id of the process flow consumer on process-path-management's topic (REQUIRED, ADR 0025)
 //	SCHEDULED_SHIFT_CONSUMER_GROUP   stable group id of the scheduled shift consumer on workforce-scheduling's topic (REQUIRED, ADR 0029)
+//	PATH_BACKLOG_CONSUMER_GROUP      shift projection (ADR 0031): consumer of wes-work-planning's topic (optional, unset = off)
+//	PATH_HEADCOUNT_CONSUMER_GROUP    consumer of workforce-management's head counts (optional, unset = off)
+//	SHIFT_PROJECTION_INTERVAL        projection pass interval (default 0 = off); SHIFT_PROJECTION_BUFFER (10m),
+//	                                 _BACKLOG_INTERVAL and _HEADCOUNT_INTERVAL (1m, stale after 3),
+//	                                 _MIN_COMPLETED_UNITS (10), _MIN_HEAD_HOURS (0.25), _PLAN_RATE_FALLBACK (false)
 //	DEMAND_SITE_ID                   fallback site for orders and task completions without a site_id (REQUIRED; ADR 0021, ADR 0028)
 //	OTEL_EXPORTER_OTLP_ENDPOINT      OTLP/gRPC collector (default localhost:4317)
 //	SHUTDOWN_DRAIN_DELAY             wait after flipping /readyz before closing (default 5s)
@@ -39,6 +44,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"time"
@@ -84,6 +90,10 @@ func run(ctx context.Context) error {
 
 	// Misconfiguration is refused before anything is opened or bound (ADR 0016).
 	rt, err := loadRuntime(os.Getenv)
+	if err != nil {
+		return err
+	}
+	projection, err := loadProjectionConfig(os.Getenv)
 	if err != nil {
 		return err
 	}
@@ -134,7 +144,11 @@ func run(ctx context.Context) error {
 	}
 
 	// The consumers are always on; their readers dial lazily inside Run.
-	consumers, closeConsumers := startConsumers(consumerSpecs(ad, rt, register, encoder, logger), rt, logger)
+	// ADR 0031: the shift projection's consumers, off unless configured.
+	projectionSpecs, projectionGroups := projection.consumerSpecs(ad, logger)
+	maps.Copy(rt.groups, projectionGroups)
+	specs := append(consumerSpecs(ad, rt, register, encoder, logger), projectionSpecs...)
+	consumers, closeConsumers := startConsumers(specs, rt, logger)
 
 	// The outbox relay runs next to the consumers. It never dials Kafka at
 	// boot (the writer connects lazily on its first send), so a broker
@@ -152,6 +166,9 @@ func run(ctx context.Context) error {
 	// runs next to the consumers and the relay, always on: it deletes the
 	// key rows past ports.IdempotencyRetention in bounded hourly passes.
 	purgeRunner, closePurge := startIdempotencyPurge(ad.idempotency, logger)
+
+	// The projection pass writes to the outbox: it stops with the consumers.
+	consumers, closeConsumers = withShiftProjection(projection, ad, logger, consumers, closeConsumers)
 
 	return serveUntilSignal(ctx, logger, httpServer, readiness, append(consumers, purgeRunner), closeConsumers, closePurge, relayRunner, closeRelay)
 }
@@ -227,6 +244,7 @@ func buildServer(
 
 		Readiness: readiness,
 	}
+	server.GetShiftProjection = &usecases.GetShiftProjection{Store: ad.shiftProjection}
 	// ADR 0023: the workload forecast and the shift labour plan.
 	wireRequirementSide(server, ad, encoder)
 	return server
@@ -294,6 +312,11 @@ type adapters struct {
 	labourPlans       ports.LabourPlanRepository
 	committedHeads    ports.CommittedHeadsRepository
 
+	// ADR 0031: the shift projection's local copies and state, and the labour
+	// plan covering now.
+	shiftProjection ports.ShiftProjectionStore
+	coveringPlans   ports.CoveringLabourPlanFinder
+
 	// pool is the Postgres pool (the readiness check pings it).
 	pool *pgxpool.Pool
 }
@@ -355,6 +378,8 @@ func buildAdapters(ctx context.Context, databaseURL, migrationsPath string, logg
 		planLister:          planRepo,
 		workloadForecasts:   postgres.NewWorkloadForecastRepo(pool),
 		labourPlans:         postgres.NewLabourPlanRepo(pool),
+		shiftProjection:     postgres.NewShiftProjectionStore(pool),
+		coveringPlans:       postgres.NewLabourPlanRepo(pool),
 		committedHeads:      postgres.NewCommittedHeadsRepo(pool),
 		pool:                pool,
 	}, pool.Close, nil

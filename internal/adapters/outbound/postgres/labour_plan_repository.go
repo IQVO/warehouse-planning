@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -93,6 +94,23 @@ func (r *LabourPlanRepo) List(ctx context.Context, siteID, shiftID, afterPathID 
 		out = out[:limit]
 	}
 	return out, more, nil
+}
+
+// CoveringPlan implements ports.CoveringLabourPlanFinder.
+func (r *LabourPlanRepo) CoveringPlan(ctx context.Context, siteID, pathID string, at time.Time) (*labourplan.Plan, bool, error) {
+	p, err := scanLabourPlan(queryFor(ctx, r.pool).QueryRow(ctx, `
+		SELECT `+labourPlanColumns+` FROM labour_plans
+		WHERE site_id = $1 AND path_id = $2 AND shift_start <= $3
+		  AND shift_start + hours * INTERVAL '1 hour' > $3
+		ORDER BY shift_start DESC, shift_id COLLATE "C" DESC
+		LIMIT 1`, siteID, pathID, at))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return p, true, nil
 }
 
 // scanLabourPlan rehydrates one labour_plans row selected with

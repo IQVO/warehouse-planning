@@ -94,6 +94,11 @@ func fuzzedConsumers() []fuzzedConsumer {
 		Tally: tallyRepo, ProcessedEvents: tallySeen, UoW: memory.NewUnitOfWork(tallyRepo, tallySeen), Logger: lg,
 	}
 
+	snapshots, snapshotSeen := memory.NewShiftProjectionStore(), memory.NewProcessedEventRepo()
+	snapshotUoW := memory.NewUnitOfWork(snapshots, snapshotSeen)
+	backlog := &PathBacklogConsumer{Record: &usecases.RecordPathBacklog{UoW: snapshotUoW, ProcessedEvents: snapshotSeen, Store: snapshots}}
+	heads := &PathHeadcountConsumer{Record: &usecases.RecordPathHeadcount{UoW: snapshotUoW, ProcessedEvents: snapshotSeen, Store: snapshots}}
+
 	analytics := &AnalyticsConsumer{Projection: fuzzProjection{}, DLQ: fuzzDLQ{}, DLQTopic: "fuzz.dlq", Logger: lg}
 
 	return []fuzzedConsumer{
@@ -102,6 +107,8 @@ func fuzzedConsumers() []fuzzedConsumer {
 		{"labor-standard", standard.HandleMessage},
 		{"observed-capacity", observed.HandleMessage},
 		{"order-demand", order.HandleMessage},
+		{"path-backlog", backlog.HandleMessage},
+		{"path-headcount", heads.HandleMessage},
 		{"process-flow", flow.HandleMessage},
 		{"storage-capacity", storage.HandleMessage},
 		{"analytics", func(ctx context.Context, v []byte) error {
@@ -123,6 +130,7 @@ func fuzzedEventTypes() []string {
 		typeLocationSlotRegistered, typeLocationSlotDecommissioned,
 		"com.warehouse.wes.somebody.else.Unrelated",
 		typeTaskCompleted,
+		typePathBacklogObserved, typePathHeadcountSampled,
 	}
 	analytics := make([]string, 0, len(analyticsKinds))
 	for typ := range analyticsKinds {
