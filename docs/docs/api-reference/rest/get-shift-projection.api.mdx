@@ -1,0 +1,71 @@
+---
+id: get-shift-projection
+title: "Will each process path of a site finish before its cutoffs"
+description: "The last evaluation of each path of the site (docs/adr/0031). `paths` is empty when nothing is known, which includes a deployment where the projection is off. It reports counts only and changes nothing."
+sidebar_label: "Will each process path of a site finish before its cutoffs"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "get api-method"
+info_path: docs/api-reference/rest/warehouse-planning
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Will each process path of a site finish before its cutoffs"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/sites/{siteId}/shift-projection"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+The last evaluation of each path of the site (docs/adr/0031). `paths` is empty when nothing is known, which includes a deployment where the projection is off. It reports counts only and changes nothing.
+
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./get-shift-projection.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./get-shift-projection.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./get-shift-projection.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

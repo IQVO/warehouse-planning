@@ -57,6 +57,8 @@ tags:
       Read-only analytics reports (ADR 0005) served by the separate planning-reports binary on port 8092,
       from the analytical database the planning-projector builds from this service's analytics topic.
       Not part of the OLTP API on port 8080.
+  - name: shift-projection
+    description: The in-shift projection per process path (docs/adr/0031).
 paths:
   /process-capacities:
     post:
@@ -1318,6 +1320,38 @@ paths:
                 $ref: "#/components/schemas/ProblemDetail"
         "500":
           $ref: "#/components/responses/InternalError"
+  /sites/{siteId}/shift-projection:
+    get:
+      operationId: getShiftProjection
+      x-pagination-exempt: view
+      summary: Will each process path of a site finish before its cutoffs
+      tags: [shift-projection]
+      description: >
+        The last evaluation of each path of the site (docs/adr/0031). `paths` is empty when nothing is
+        known, which includes a deployment where the projection is off. It reports counts only and
+        changes nothing.
+      parameters:
+        - name: siteId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: SIM1
+      responses:
+        "200":
+          description: The site's paths, ordered by path id (possibly none).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftProjection"
+        "503":
+          description: The projection cannot be read (shift-projection-unavailable).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /reports/bottleneck-frequency:
     servers:
       - url: http://localhost:8092
@@ -1959,6 +1993,91 @@ components:
         period_seconds:
           type: number
           format: double
+    ShiftProjection:
+      type: object
+      required: [site_id, paths]
+      properties:
+        site_id:
+          type: string
+          example: SIM1
+        paths:
+          type: array
+          items:
+            $ref: "#/components/schemas/PathProjection"
+    PathProjection:
+      type: object
+      required: [path_id, state, backlog_units, evaluated_at, cutoffs]
+      properties:
+        path_id:
+          type: string
+          example: PICK
+        state:
+          type: string
+          enum: [OK, AT_RISK, UNKNOWN, STALE]
+          example: AT_RISK
+        working_heads:
+          type: integer
+          description: Latest sampled heads not on a break; absent when never sampled.
+          example: 2
+        required_heads:
+          type: integer
+          description: Heads needed for every cutoff not yet late, capped at installed_stations.
+          example: 4
+        installed_stations:
+          type: integer
+          description: From the labour plan covering now; absent without one.
+          example: 6
+        backlog_units:
+          type: integer
+          description: Open work units, all cutoffs.
+          example: 120
+        earliest_at_risk_cutoff:
+          type: string
+          format: date-time
+          example: "2026-12-26T14:00:00Z"
+        rate:
+          type: number
+          format: double
+          description: Units per head per hour.
+          example: 40
+        rate_source:
+          type: string
+          enum: [observed, labour_plan]
+          example: observed
+        evaluated_at:
+          type: string
+          format: date-time
+          example: "2026-12-26T12:00:00Z"
+        cutoffs:
+          type: array
+          items:
+            $ref: "#/components/schemas/CutoffProjection"
+    CutoffProjection:
+      type: object
+      required: [cutoff_at, backlog_units, at_risk, late]
+      properties:
+        cutoff_at:
+          type: string
+          format: date-time
+          example: "2026-12-26T14:00:00Z"
+        backlog_units:
+          type: integer
+          description: Open units due at or before this cutoff.
+          example: 80
+        required_heads:
+          type: integer
+          example: 2
+        projected_completion_at:
+          type: string
+          format: date-time
+          example: "2026-12-26T13:00:00Z"
+        at_risk:
+          type: boolean
+          example: false
+        late:
+          type: boolean
+          description: The cutoff less the buffer has passed.
+          example: false
     ProblemDetail:
       type: object
       required: [type, title, status, detail, instance]

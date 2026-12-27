@@ -13,6 +13,18 @@ data:
   {{- with .Values.config.outboxRelayInterval }}
   OUTBOX_RELAY_INTERVAL: {{ . | quote }}
   {{- end }}
+  {{- with .Values.shiftProjection.interval }}
+  SHIFT_PROJECTION_INTERVAL: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.shiftProjection.backlogConsumerGroup }}
+  PATH_BACKLOG_CONSUMER_GROUP: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.shiftProjection.headcountConsumerGroup }}
+  PATH_HEADCOUNT_CONSUMER_GROUP: {{ . | quote }}
+  {{- end }}
+  {{- if .Values.shiftProjection.planRateFallback }}
+  SHIFT_PROJECTION_PLAN_RATE_FALLBACK: "true"
+  {{- end }}
   OUTBOX_MAX_ATTEMPTS: {{ .Values.config.outboxMaxAttempts | quote }}
   {{- with .Values.config.corsAllowedOrigins }}
   CORS_ALLOWED_ORIGINS: {{ . | quote }}

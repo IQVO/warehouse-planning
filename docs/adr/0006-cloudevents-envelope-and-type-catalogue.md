@@ -41,6 +41,9 @@ the two must agree.
 | `warehouse.warehouse-planning.events` | `com.warehouse.wes.warehouse-planning.workloadforecast.WorkloadForecastReceived` | `<site_id>/<path_id>` |
 | `warehouse.warehouse-planning.events` | `com.warehouse.wes.warehouse-planning.labourplan.LabourPlanCommitted` | `<site_id>/<shift_id>/<path_id>` |
 | `warehouse.warehouse-planning.events` | `com.warehouse.wes.warehouse-planning.labourplan.LabourPlanDriftDetected` | `<site_id>/<shift_id>/<path_id>` |
+| `warehouse.warehouse-planning.events` | `com.warehouse.wes.warehouse-planning.shiftprojection.PathProjectionUpdated` | `<site_id>/<path_id>` |
+| `warehouse.warehouse-planning.events` | `com.warehouse.wes.warehouse-planning.shiftprojection.CutoffAtRisk` | `<site_id>/<path_id>` |
+| `warehouse.warehouse-planning.events` | `com.warehouse.wes.warehouse-planning.shiftprojection.CutoffRiskCleared` | `<site_id>/<path_id>` |
 | `warehouse.warehouse-planning.analytics` | `com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanCreated` | capacity plan id |
 | `warehouse.warehouse-planning.analytics` | `com.warehouse.wes.warehouse-planning.capacityplan.CapacityPlanPublished` | capacity plan id |
 | `warehouse.warehouse-planning.analytics` | `com.warehouse.wes.warehouse-planning.capacityplan.CapacityShortageDetected` | capacity plan id |

@@ -398,3 +398,11 @@ the variable:
 | Order demand (`warehouse.order-management.events`) | `DEMAND_CONSUMER_GROUP` (+ `DEMAND_SITE_ID`) |
 | Observed capacity (`warehouse.fulfillment.events`) | `OBSERVED_CAPACITY_CONSUMER_GROUP` (+ `DEMAND_SITE_ID` as the fallback site, ADR 0028) |
 | Analytics projector (`cmd/planning-projector`) | `ANALYTICS_CONSUMER_GROUP` |
+
+## Shift projection (ADR 0031, off by default)
+
+| Direction | Type | Topic | Note |
+| --- | --- | --- | --- |
+| consumed | `com.warehouse.wes.work-planning.workpool.PathBacklogObserved` | `warehouse.work-planning.events` | group `PATH_BACKLOG_CONSUMER_GROUP` (optional) |
+| consumed | `com.warehouse.wes.workforce-management.assignment.PathHeadcountSampled` | `warehouse.workforce.events` | group `PATH_HEADCOUNT_CONSUMER_GROUP` (optional) |
+| published | `...warehouse-planning.shiftprojection.{PathProjectionUpdated,CutoffAtRisk,CutoffRiskCleared}` | `warehouse.warehouse-planning.events` | key `<site_id>/<path_id>`, integration only |
