@@ -12,7 +12,7 @@ import (
 // cutoff, cleared only for a latched one, a known state is AT_RISK exactly when
 // a latch is open, cumulative backlog never decreases with the cutoff and
 // required heads are never negative.
-func TestEvaluateInvariants(t *testing.T) {
+func TestPropEvaluateInvariants(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		var latches []Latch
 		for range rapid.IntRange(1, 8).Draw(rt, "passes") {
