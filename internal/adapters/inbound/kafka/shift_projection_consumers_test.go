@@ -2,6 +2,15 @@ package kafka
 
 // Unit and consumer contract tests (E1-E4) of the two shift projection
 // consumers (docs/adr/0031), against the producers' pinned specs.
+//
+// The wes-work-planning copy (testdata/wes-work-planning.asyncapi.yaml,
+// registered in contracts/pinned.json; the pinned-contracts CI job fails when
+// it drifts from IQVO/wes-work-planning@develop) was refreshed after the
+// producer documented the inventory-storage count channel it consumes
+// (warehouse.inventory.events: CountTaskRaised, CountTaskCompleted) and an
+// optional `count` block on the WorkReleased payload: PathBacklogObserved, the
+// only type read from WorkPlanningTopic, is byte for byte unchanged, and the
+// new messages are not on that topic.
 
 import (
 	"context"
