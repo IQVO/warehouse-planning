@@ -143,7 +143,8 @@ info:
     ADR-0035), `SlotPlanApproved` from slotting-optimization on
     `warehouse.slotting-optimization.events` (one `RELOCATE` work unit per
     move on path `RELOCATE`, older plans' unreleased moves cancelled — see
-    ADR-0040), `ReplenishmentRequested` and `ReplenishmentCancelled` from
+    ADR-0040), `ReplenishmentRequested`, `ReplenishmentCancelled` and
+    `ReplenishmentPriorityRaised` (ADR-0061) from
     pick-face-replenishment on `warehouse.pick-face-replenishment.events` (one
     `REPLENISH` work unit per request on path `REPLENISH`, cancelled while
     still Pending — see ADR-0042), and `ProductPackLevelDeclared`,
@@ -286,7 +287,8 @@ channels:
       fulfillment-execution's integration topic, CONSUMED by this service
       (owned by that bounded context; listed here read-only for orientation).
       Read by the main consumer under `KAFKA_CONSUMER_GROUP` with a
-      `warehouse.fulfillment.events.dlq`. Only TaskCompleted is consumed.
+      `warehouse.fulfillment.events.dlq`. Only TaskCompleted and
+      PickShortReported (ADR-0062) are consumed.
     publish:
       operationId: consumeTaskCompleted
       summary: Close the execution feedback loop by completing the named work unit.
@@ -299,7 +301,9 @@ channels:
         (ADR-0043). Neither is retried or dead-lettered. Any other failure is
         retried and then dead-lettered.
       message:
-        $ref: "#/components/messages/TaskCompleted"
+        oneOf:
+          - $ref: "#/components/messages/TaskCompleted"
+          - $ref: "#/components/messages/PickShortReported"
 
   warehouse.order-management.events:
     description: >-
@@ -399,8 +403,9 @@ channels:
       pick-face-replenishment's integration topic, CONSUMED by this service
       (owned by that bounded context; listed here read-only for orientation,
       mirroring its own apis/asyncapi.yaml). Key = the request id. This
-      service consumes only ReplenishmentRequested and ReplenishmentCancelled
-      and ignores ReplenishmentCompleted and every other type (ADR-0042).
+      service consumes only ReplenishmentRequested, ReplenishmentCancelled and
+      ReplenishmentPriorityRaised and ignores ReplenishmentCompleted and every
+      other type (ADR-0042, ADR-0061).
     publish:
       operationId: consumeReplenishmentEvents
       summary: Consume replenishment requests and plan them as REPLENISH work.
@@ -416,7 +421,10 @@ channels:
         for an already-planned request id, is a no-op. ReplenishmentCancelled
         cancels the request's unit only while it is still Pending (not yet
         released); released or completed work runs to completion, and a
-        cancellation for an unknown request is a no-op. The CloudEvents `id`
+        cancellation for an unknown request is a no-op.
+        ReplenishmentPriorityRaised makes a still-Pending unit URGENT and moves
+        its CPT to min(current, event time + urgent horizon); anything else is
+        left unchanged (ADR-0061). The CloudEvents `id`
         is claimed in the same transaction as the effect. Invalid
         CloudEvents (including the retired flat envelope) are WARN-logged and
         skipped; a payload that can never be applied is dead-lettered at
@@ -427,6 +435,7 @@ channels:
         oneOf:
           - $ref: "#/components/messages/ReplenishmentRequested"
           - $ref: "#/components/messages/ReplenishmentCancelled"
+          - $ref: "#/components/messages/ReplenishmentPriorityRaised"
 
   warehouse.product-master.events:
     description: >-
@@ -783,6 +792,38 @@ components:
               reason: ASSIGNMENT_CHANGED
               cancelled_at: "2026-10-17T09:50:00Z"
 
+    ReplenishmentPriorityRaised:
+      name: ReplenishmentPriorityRaised
+      title: Replenishment Priority Raised (consumed)
+      summary: pick-face-replenishment made an open replenishment request urgent.
+      description: >-
+        CONSUMED from `warehouse.pick-face-replenishment.events` — this entry
+        mirrors the producer's own contract (ReplenishmentPriorityRaisedEvent)
+        read-only and is NOT published by this service. The still-Pending unit
+        of `request_id` moves forward (ADR-0061).
+      contentType: application/cloudevents+json
+      tags:
+        - name: work-planning
+      payload:
+        $ref: "#/components/schemas/ReplenishmentPriorityRaisedEvent"
+      examples:
+        - name: replenishmentPriorityRaised
+          summary: The pick face emptied while its request was still open.
+          payload:
+            specversion: "1.0"
+            id: 7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d
+            source: /warehouse/pick-face-replenishment
+            type: com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentPriorityRaised
+            subject: repl-3b0e8d2a-7c41-4f6a-9d15-2a8b6c4e1f07
+            time: "2026-10-17T09:45:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:pick-face-replenishment:events:ReplenishmentPriorityRaised:v1
+            data:
+              request_id: repl-3b0e8d2a-7c41-4f6a-9d15-2a8b6c4e1f07
+              site_id: WH1
+              sku: SKU-1
+              priority: URGENT
+
     ProductClassified:
       name: ProductClassified
       title: Product Classified (consumed)
@@ -898,6 +939,41 @@ components:
               station_id: station-7
               work_unit_id: order-77213-line-1
               task_type: PICK
+
+    PickShortReported:
+      name: PickShortReported
+      title: Pick Short Reported (consumed)
+      summary: A pick could not be executed in full; the work unit's WIP slot is freed.
+      description: >-
+        CONSUMED from `warehouse.fulfillment.events`, read-only mirror of the
+        producer's contract (only the members this service reads are
+        described). The event names no work unit: the single Released pick
+        unit with reference `order_ref` and line `line_no` ends Shorted
+        (ADR-0062). No match, or more than one, is a logged, processed skip.
+      contentType: application/cloudevents+json
+      tags:
+        - name: work-planning
+      payload:
+        $ref: "#/components/schemas/PickShortReportedEvent"
+      examples:
+        - name: pickShortReported
+          payload:
+            specversion: "1.0"
+            id: 6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a80
+            source: /warehouse/fulfillment-execution
+            type: com.warehouse.wes.fulfillment-execution.task.PickShortReported
+            subject: task-1
+            time: "2026-12-26T09:00:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:fulfillment-execution:events:PickShortReported:v1
+            data:
+              task_id: task-1
+              sku: sku-482910
+              bin: A-01-02
+              reason: INSUFFICIENT
+              picked_quantity: 1
+              order_ref: order-77213
+              line_no: 1
 
     OrderAllocated:
       name: OrderAllocated
@@ -2185,6 +2261,42 @@ components:
                   type: string
                   format: date-time
 
+    ReplenishmentPriorityRaisedEvent:
+      title: ReplenishmentPriorityRaised CloudEvent (consumed)
+      description: >-
+        Mirror of pick-face-replenishment's ReplenishmentPriorityRaisedEvent
+        (read-only).
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - data
+          properties:
+            type:
+              type: string
+              const: "com.warehouse.wms.pick-face-replenishment.replenishment.ReplenishmentPriorityRaised"
+            dataschema:
+              type: string
+              const: "urn:warehouse:pick-face-replenishment:events:ReplenishmentPriorityRaised:v1"
+            data:
+              type: object
+              required:
+                - request_id
+                - priority
+              properties:
+                request_id:
+                  type: string
+                site_id:
+                  type: string
+                  description: Ignored by this service.
+                sku:
+                  type: string
+                  description: Ignored by this service.
+                priority:
+                  type: string
+                  enum: [URGENT]
+
     ProductClassifiedEvent:
       title: ProductClassified CloudEvent (consumed)
       description: >-
@@ -2350,6 +2462,40 @@ components:
                 task_type:
                   type: string
                   description: OPTIONAL. PICK, PACK, SLAM or REBIN; read for logging only.
+
+    PickShortReportedEvent:
+      title: PickShortReported CloudEvent (consumed)
+      description: >-
+        Read-only mirror of fulfillment-execution's PickShortReported; this service consumes it and
+        never publishes it. Only the fields this service decodes are listed.
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - dataschema
+            - data
+          properties:
+            type:
+              type: string
+              const: "com.warehouse.wes.fulfillment-execution.task.PickShortReported"
+            dataschema:
+              type: string
+              const: "urn:warehouse:fulfillment-execution:events:PickShortReported:v1"
+            data:
+              type: object
+              required: [task_id]
+              properties:
+                task_id:
+                  type: string
+                  description: The shorted task; read for logging only.
+                order_ref:
+                  type: string
+                  description: OPTIONAL. The order; matched against the work unit's reference.
+                line_no:
+                  type: integer
+                  minimum: 1
+                  description: OPTIONAL. The 1-based order line; matched against the work unit's line.
 
     OrderAllocatedEvent:
       title: OrderAllocated CloudEvent (consumed)
