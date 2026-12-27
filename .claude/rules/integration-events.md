@@ -249,7 +249,7 @@ version or instant, a window that does not end after it starts) to `warehouse.wo
 counts `warehouse_planning.scheduled_shifts.messages`
 (`applied|duplicate|stale|tombstoned|poison`), and ignores every other type on the topic (the associate
 `Qualification*` events, the work rule event `workrulepolicy.WorkRulePolicyChanged` and the roster events
-`schedule.SchedulePublished`, `schedule.AssociateScheduled`, `schedule.AssociateUnscheduled`). The type tier is `wms` (workforce-scheduling), not `wes`. The producer's AsyncAPI is
+`schedule.SchedulePublished`, `schedule.AssociateScheduled`, `schedule.AssociateUnscheduled`, the coverage, adherence and `timeoff.TimeOffApproved` events and the `flexoffer.FlexOffer{Opened,Accepted,Closed}` events). The type tier is `wms` (workforce-scheduling), not `wes`. The producer's AsyncAPI is
 AsyncAPI 3.0 and pinned verbatim (`testdata/workforce-scheduling.asyncapi.yaml`); its channel is read by
 `address`. A labour plan that names a `scheduled_shift_id` fills an omitted `shift_start`/`hours` from the copy
 (`CommitLabourPlan`, ADR 0029) and the labor consumer prefers the shift's window to the event time

@@ -11,7 +11,9 @@ package kafka
 // (schedule.SchedulePublished, schedule.AssociateScheduled,
 // schedule.AssociateUnscheduled, workforce-scheduling's ADR 0013) and the
 // coverage event (coverage.CoverageGapDetected, its ADR 0014) and the adherence
-// event (adherence.ScheduleAdherenceMissed, its ADR 0016) are ignored.
+// event (adherence.ScheduleAdherenceMissed, its ADR 0016), the time off event
+// (timeoff.TimeOffApproved) and the flex offer events (flexoffer.FlexOfferOpened,
+// flexoffer.FlexOfferAccepted, flexoffer.FlexOfferClosed, its ADR 0019) are ignored.
 // The contract is the PINNED copy of workforce-scheduling's own
 // apis/asyncapi.yaml (testdata/workforce-scheduling.asyncapi.yaml, registered
 // in contracts/pinned.json; the pinned-contracts CI job fails when the copy
@@ -41,6 +43,10 @@ const (
 	associateUnsched        = "AssociateUnscheduled"
 	coverageGapDetected     = "CoverageGapDetected"
 	scheduleAdherenceMissed = "ScheduleAdherenceMissed"
+	timeOffApprovedMsg      = "TimeOffApproved"
+	flexOfferOpenedMsg      = "FlexOfferOpened"
+	flexOfferAcceptedMsg    = "FlexOfferAccepted"
+	flexOfferClosedMsg      = "FlexOfferClosed"
 )
 
 // workforceSchedulingIgnoredTypes are the types documented on the pinned
@@ -56,6 +62,9 @@ var workforceSchedulingIgnoredTypes = []string{
 	"com.warehouse.wms.workforce-scheduling.coverage.CoverageGapDetected",
 	"com.warehouse.wms.workforce-scheduling.adherence.ScheduleAdherenceMissed",
 	"com.warehouse.wms.workforce-scheduling.timeoff.TimeOffApproved",
+	"com.warehouse.wms.workforce-scheduling.flexoffer.FlexOfferOpened",
+	"com.warehouse.wms.workforce-scheduling.flexoffer.FlexOfferAccepted",
+	"com.warehouse.wms.workforce-scheduling.flexoffer.FlexOfferClosed",
 }
 
 // newShiftContractHarness wires the REAL ScheduledShiftConsumer over the memory
@@ -135,7 +144,8 @@ func TestPinnedChannelEveryMessageConsumedOrIgnored_WorkforceScheduling(t *testi
 // are skipped, without an error and with nothing stored, each one on a fresh
 // consumer and once more after a shift was stored.
 func TestRosterEventsIgnored_WorkforceScheduling(t *testing.T) {
-	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected, scheduleAdherenceMissed, "TimeOffApproved"} {
+	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected, scheduleAdherenceMissed, timeOffApprovedMsg,
+		flexOfferOpenedMsg, flexOfferAcceptedMsg, flexOfferClosedMsg} {
 		examples := workforceSchedulingExamples(t, message)
 		if len(examples) == 0 {
 			t.Fatalf("pinned spec carries no example for %s", message)
