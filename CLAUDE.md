@@ -11,7 +11,10 @@ and the requirement side: the `WorkloadForecast` and `LabourPlan` aggregates
 of labor-performance's labour standards (ADR 0022). A `LabourPlan` may name a
 `scheduled_shift_id` and omit its window: the shift's window comes from a local
 copy of workforce-scheduling's scheduled shifts (ADR 0029); a window the caller
-sends always wins, and the plan records its `window_source`.
+sends always wins, and the plan records its `window_source`. It also projects
+cutoffs per process path and raises at-risk events (ADR 0031, `GET
+/sites/{siteId}/shift-projection`; off by default: `SHIFT_PROJECTION_INTERVAL`
+0, `PATH_BACKLOG_CONSUMER_GROUP` and `PATH_HEADCOUNT_CONSUMER_GROUP` optional).
 Study project: not production software.
 
 Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/authority` _meta / `authority:L<n>` skill tag; L1 read, L2 recommend, L3 write - ADR 0027).
@@ -76,7 +79,7 @@ Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/a
    otherwise.
 10. **An ADR comes first** for a new cross-context contract, a custom
     CloudEvents extension attribute or any auth. ADRs live in `docs/adr/`
-    (0001-0029 today).
+    (0001-0031 today).
 
 ## Commands
 
