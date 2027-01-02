@@ -181,8 +181,12 @@ merges), with the producer's own examples. The producer's AsyncAPI is pinned ver
 3.0: its channel is found by `address`; refreshed from its develop after it added the `WorkRulePolicyChanged` work
 rule event and the roster events `schedule.SchedulePublished`, `schedule.AssociateScheduled` and
 `schedule.AssociateUnscheduled` (its ADR 0013, keyed `<site>/<from>/<to>[/<associate_id>]`), the coverage event
-`coverage.CoverageGapDetected` and the adherence event `adherence.ScheduleAdherenceMissed`, which this consumer
-does not consume and ignores like the associate `Qualification*` events, pinned by the producer's own examples
+`coverage.CoverageGapDetected`, the evaluated coverage event `coverage.CoverageEvaluated` (its ADR 0023: coverage is
+that service's concern, so this one does not read it), the adherence event `adherence.ScheduleAdherenceMissed`, the
+time off event `timeoff.TimeOffApproved` and the flex offer events `flexoffer.FlexOfferOpened`,
+`flexoffer.FlexOfferAccepted` and `flexoffer.FlexOfferClosed`, and the optional `regular_shift_minutes` that
+`WorkRulePolicyChanged` gained, which this consumer does not consume and ignores like the associate
+`Qualification*` events, pinned by the producer's own examples
 through the real consumer; a channel guard test fails when a type documented on the channel is neither consumed
 nor named as deliberately ignored); its examples are the golden fixtures of the consumer contract tests and
 of the integration test on real Kafka.
