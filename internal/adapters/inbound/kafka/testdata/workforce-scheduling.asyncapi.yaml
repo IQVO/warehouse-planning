@@ -32,11 +32,13 @@ info:
 
     **Published, work profile.** The `WorkProfile` aggregate of an associate raises two events on the same topic: `QualificationGranted` (a qualification was granted, or its window was renewed: the full window and the new `version`) and `QualificationRevoked`. Registering a profile and changing its contract raise no event, so the `version` of a profile moves by one on every effective change and the versions a consumer receives are NOT consecutive. Kafka key = the associate id, so one associate's events stay ordered on one partition. A qualification **expires by its dates**: nothing is published on the day after `valid_until`, a consumer compares the window with the day it cares about. The `qualification` string is the certification string of workforce-management, compared byte for byte, case included (ADR 0010).
 
-    **Published, work rules.** The `WorkRulePolicy` aggregate of a site raises ONE event on the same topic, `WorkRulePolicyChanged`: the first definition of the policy and every later change are the same event, carrying the whole policy (`max_shift_minutes`, `min_rest_minutes`, `max_weekly_minutes`, `max_consecutive_days`, `publish_notice_days`) and the `version` the command produced (1 for the definition, then +1 per effective change; a change that leaves the values as they were raises nothing). A policy is replaced, never removed, so there is no removal event. Kafka key = the site code, so one site's events stay ordered on one partition. `max_shift_minutes` is at most 960, the ceiling of the shift calendar: a site can only narrow it. A tighter policy does not touch the shifts already scheduled and raises no event for them (ADR 0012).
+    **Published, work rules.** The `WorkRulePolicy` aggregate of a site raises ONE event on the same topic, `WorkRulePolicyChanged`: the first definition of the policy and every later change are the same event, carrying the whole policy (`max_shift_minutes`, `min_rest_minutes`, `max_weekly_minutes`, `max_consecutive_days`, `publish_notice_days`, and the OPTIONAL `regular_shift_minutes`, which is absent for a site that defines none) and the `version` the command produced (1 for the definition, then +1 per effective change; a change that leaves the values as they were raises nothing). A policy is replaced, never removed, so there is no removal event. Kafka key = the site code, so one site's events stay ordered on one partition. `max_shift_minutes` is at most 960, the ceiling of the shift calendar: a site can only narrow it. A tighter policy does not touch the shifts already scheduled and raises no event for them (ADR 0012).
 
     **Published, the roster.** The `WorkSchedule` aggregate, the plan of who works which scheduled shift at a site over a period of 1 to 42 days, raises three events on the same topic. `SchedulePublished` is raised once, when the schedule is published; it is followed by one `AssociateScheduled` per assignment, ALL AT THE SAME `version`. After the publication every amendment raises `AssociateScheduled` (an assignment was added) or `AssociateUnscheduled` (one was removed) at the next `version`, with `late` true when the shift starts before the moment of the change plus the `publish_notice_days` of the policy of the site. A DRAFT is private working state: nothing is announced until it is published. Kafka key and CloudEvents subject: `<site>/<from>/<to>` for `SchedulePublished` and `<site>/<from>/<to>/<associate_id>` for `AssociateScheduled` and `AssociateUnscheduled`, so the events about one associate of one schedule (an assignment, its removal, the assignment again) stay in order on one partition, while the assignments of a roster, which a publication raises all at once and which no consumer needs in an order among themselves, do not queue behind one another in the outbox relay (it sends one row of a key per pass). The key is a partition key, not a reference to parse: read the fields from `data`. Instants of the shift are UTC; `from` and `to` are the days of the schedule in the zone of the site (ADR 0013).
 
     **Published, coverage.** The coverage read model raises ONE event on the same topic, `CoverageGapDetected`: the labour a plan requires of a process path on a scheduled shift (`required_heads`) against the assignments of PUBLISHED schedules whose intended path is that path (`published_heads`), and the `gap_heads` between them (the required heads less the published ones, never below 0). It is raised when the gap differs from the one the last event announced, so the first gap of a (scheduled shift, path) is announced, a gap that moves is announced at its new value, the fall back to 0 is announced once (`gap_heads` 0: the gap closed) and a gap that opens again is announced again; it is never raised twice for one gap value, and a first computation with no gap raises nothing. A DRAFT roster is silent: only published heads count. A plan whose site differs from the site of its shift raises nothing. Kafka key and CloudEvents subject: `<site>/<scheduled_shift_id>/<path_id>`; `version` is the version of the coverage row, which moves by one on every change of what the row says (not only on a change of the gap), so the versions of the events of one key increase and are not consecutive (ADR 0014).
+
+    **Published, coverage evaluated.** `CoverageEvaluated` says how covered a (scheduled shift, path) is, where `CoverageGapDetected` only says that a gap opened or closed: it carries the heads the plan requires (`required_heads`), the heads scheduled on the path by PUBLISHED rosters (`scheduled_heads`) and the heads that count, `counted_heads` = min(`scheduled_heads`, `required_heads`). It is raised, through the outbox in the same transaction as the coverage row, whenever `required_heads` or `scheduled_heads` of the row change, on the FIRST computation of a key (a fully covered key and a key with no plan yet included) and never when a recompute changed neither: a draft roster, the version of the plan and the gap do not raise it. A plan whose site differs from the site of its shift raises nothing. Same Kafka key and CloudEvents subject as `CoverageGapDetected` (`<site>/<scheduled_shift_id>/<path_id>`), so the two stay in order; `version` is the version of the coverage row (the same counter as the gap event), so a consumer keeps the highest per key. `CoverageGapDetected` is unchanged: it stays the alert.
 
     **Consumed.** `LabourPlanCommitted` of warehouse-planning (topic `warehouse.warehouse-planning.events`, type `com.warehouse.wes.warehouse-planning.labourplan.LabourPlanCommitted`, dataschema `urn:warehouse:warehouse-planning:events:LabourPlanCommitted:v1`), copied from the producer's own contract and pinned byte for byte (ADR 0014). It is kept in a local copy, applied only when its `version` is higher than the one held, and feeds the coverage when it names a `scheduled_shift_id`. Every other type on that topic is ignored; an unusable message goes to `warehouse.warehouse-planning.events.dlq`. The attendance facts of workforce-management are consumed too, see below; ADR 0003 still plans the process-path catalogue, added here when its consumer ships.
 
@@ -99,6 +101,8 @@ channels:
         $ref: '#/components/messages/AssociateUnscheduled'
       CoverageGapDetected:
         $ref: '#/components/messages/CoverageGapDetected'
+      CoverageEvaluated:
+        $ref: '#/components/messages/CoverageEvaluated'
       ScheduleAdherenceMissed:
         $ref: '#/components/messages/ScheduleAdherenceMissed'
       TimeOffApproved:
@@ -177,6 +181,7 @@ operations:
     - $ref: '#/channels/workforceSchedulingEvents/messages/AssociateScheduled'
     - $ref: '#/channels/workforceSchedulingEvents/messages/AssociateUnscheduled'
     - $ref: '#/channels/workforceSchedulingEvents/messages/CoverageGapDetected'
+    - $ref: '#/channels/workforceSchedulingEvents/messages/CoverageEvaluated'
     - $ref: '#/channels/workforceSchedulingEvents/messages/ScheduleAdherenceMissed'
     - $ref: '#/channels/workforceSchedulingEvents/messages/TimeOffApproved'
     - $ref: '#/channels/workforceSchedulingEvents/messages/FlexOfferOpened'
@@ -428,6 +433,26 @@ components:
             publish_notice_days: 7
             version: 2
             occurred_at: '2026-12-01T13:00:00Z'
+      - name: with-regular-shift
+        payload:
+          specversion: '1.0'
+          id: 9f7c2a1e-4b3d-4c5a-8e6f-1a2b3c4d5e41
+          source: /warehouse/workforce-scheduling
+          type: com.warehouse.wms.workforce-scheduling.workrulepolicy.WorkRulePolicyChanged
+          subject: WH1
+          datacontenttype: application/json
+          dataschema: urn:warehouse:workforce-scheduling:events:WorkRulePolicyChanged:v1
+          time: '2026-12-01T14:00:00Z'
+          data:
+            site: WH1
+            max_shift_minutes: 480
+            min_rest_minutes: 720
+            max_weekly_minutes: 2400
+            max_consecutive_days: 5
+            publish_notice_days: 7
+            regular_shift_minutes: 420
+            version: 3
+            occurred_at: '2026-12-01T14:00:00Z'
     SchedulePublished:
       x-no-consumer-reason: 'pending: workforce-management is the intended consumer (ADR 0013): it keeps a copy of the roster per associate and shift and declares this type in its own asyncapi when its consumer lands, and this reason is deleted then'
       name: SchedulePublished
@@ -597,6 +622,61 @@ components:
           key:
             type: string
             description: "The labour plan key, site_id/shift_id/path_id (the CloudEvents subject)."
+    CoverageEvaluated:
+      x-no-consumer-reason: 'pending: no other context consumes the evaluated coverage yet (ADR 0023). Its one consumer today is this service''s own analytics projector, which reads this service''s own topic and is not a consumer in another context; warehouse-planning and warehouse-console are the intended readers and each declares this type in its own asyncapi when its consumer lands, and this reason is deleted then'
+      name: CoverageEvaluated
+      title: CoverageEvaluated
+      summary: The required heads and the heads scheduled on a path of a shift changed (or were computed for the first time).
+      description: "CloudEvents 1.0 structured event of type `com.warehouse.wms.workforce-scheduling.coverage.CoverageEvaluated`. The heads a plan requires of a process path on a scheduled shift, the heads scheduled on it by published schedules and the heads that count towards the requirement (never above it). Raised when the required or the scheduled heads change and on the first computation of a key, a fully covered key included; never when nothing changed. Dedupe on the CloudEvents `id`; keep the highest `version` per (`scheduled_shift_id`, `path_id`)."
+      contentType: application/cloudevents+json
+      headers:
+        $ref: '#/components/schemas/EventHeaders'
+      payload:
+        $ref: '#/components/schemas/CoverageEvaluatedEvent'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: "The coverage key, site/scheduled_shift_id/path_id (the CloudEvents subject), the key of CoverageGapDetected too: the changes of one row of the coverage stay in order on one partition. A site or a path id may hold a slash: read the fields from `data`."
+      examples:
+      - name: partly-covered
+        payload:
+          specversion: '1.0'
+          id: 9f7c2a1e-4b3d-4c5a-8e6f-1a2b3c4d5e42
+          source: /warehouse/workforce-scheduling
+          type: com.warehouse.wms.workforce-scheduling.coverage.CoverageEvaluated
+          subject: WH1/0194f3c2-7b1a-7c3e-8a5d-1234567890ab/PICK
+          datacontenttype: application/json
+          dataschema: urn:warehouse:workforce-scheduling:events:CoverageEvaluated:v1
+          time: '2026-12-21T12:00:00Z'
+          data:
+            site: WH1
+            scheduled_shift_id: 0194f3c2-7b1a-7c3e-8a5d-1234567890ab
+            path_id: PICK
+            required_heads: 15
+            scheduled_heads: 12
+            counted_heads: 12
+            version: 2
+            occurred_at: '2026-12-21T12:00:00Z'
+      - name: fully-covered
+        payload:
+          specversion: '1.0'
+          id: 9f7c2a1e-4b3d-4c5a-8e6f-1a2b3c4d5e43
+          source: /warehouse/workforce-scheduling
+          type: com.warehouse.wms.workforce-scheduling.coverage.CoverageEvaluated
+          subject: WH1/0194f3c2-7b1a-7c3e-8a5d-1234567890ab/PICK
+          datacontenttype: application/json
+          dataschema: urn:warehouse:workforce-scheduling:events:CoverageEvaluated:v1
+          time: '2026-12-21T13:00:00Z'
+          data:
+            site: WH1
+            scheduled_shift_id: 0194f3c2-7b1a-7c3e-8a5d-1234567890ab
+            path_id: PICK
+            required_heads: 15
+            scheduled_heads: 15
+            counted_heads: 15
+            version: 3
+            occurred_at: '2026-12-21T13:00:00Z'
     CoverageGapDetected:
       x-no-consumer-reason: 'pending: warehouse-planning and warehouse-console are the intended readers (ADR 0014): each declares this type in its own asyncapi when its consumer lands, and this reason is deleted then'
       name: CoverageGapDetected
@@ -1205,6 +1285,11 @@ components:
           minimum: 0
           maximum: 60
           description: How many days ahead a schedule must be published. Published for the scheduler that will enforce it; no component enforces it yet.
+        regular_shift_minutes:
+          type: integer
+          minimum: 60
+          maximum: 960
+          description: "OPTIONAL, additive (the same type and `v1`): the length of ONE shift, in minutes, up to which its minutes are regular; the minutes of a shift beyond it are overtime. The key is ABSENT when the site defines none, never 0 and never null. At least 60 and never above `max_shift_minutes`. A threshold of a shift, not of a week or a person; no component enforces it. A consumer that does not read it ignores it."
         version:
           type: integer
           minimum: 1
@@ -1261,6 +1346,53 @@ components:
           type: integer
           minimum: 1
           description: The version of the coverage row of the pair; it moves by one on every change of what the row says, so the versions of the events of one pair increase and are not consecutive. Keep the highest.
+        occurred_at:
+          type: string
+          format: date-time
+          description: When the change was received (UTC); equal to the CloudEvents time.
+    CoverageEvaluatedData:
+      type: object
+      description: "How covered one (scheduled shift, path) is: the heads a plan requires, the heads the published rosters schedule on the path and the heads that count. Keep the highest `version` per (`scheduled_shift_id`, `path_id`)."
+      required:
+      - site
+      - scheduled_shift_id
+      - path_id
+      - required_heads
+      - scheduled_heads
+      - counted_heads
+      - version
+      - occurred_at
+      properties:
+        site:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The site code (1 to 64 bytes) of the plan.
+        scheduled_shift_id:
+          type: string
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          description: The scheduled shift (a canonical lower-case version 7 UUID).
+        path_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The process path the heads are required on, as the plan names it; an assignment counts when its `intended_path` equals it byte for byte, case included.
+        required_heads:
+          type: integer
+          minimum: 0
+          description: The heads the plan requires of the path on the shift; 0 while no plan names the key.
+        scheduled_heads:
+          type: integer
+          minimum: 0
+          description: The assignments of published schedules whose intended path is the path (the qualified heads of the roster). A draft roster is not counted. It can exceed the required heads.
+        counted_heads:
+          type: integer
+          minimum: 0
+          description: The scheduled heads that count towards the requirement, min(`scheduled_heads`, `required_heads`); the coverage is `counted_heads` over `required_heads` where the latter is above 0.
+        version:
+          type: integer
+          minimum: 1
+          description: The version of the coverage row of the pair, the one `CoverageGapDetected` carries; it moves by one on every change of what the row says, so the versions of the events of one pair increase and are not consecutive. Keep the highest.
         occurred_at:
           type: string
           format: date-time
@@ -1827,6 +1959,49 @@ components:
           const: urn:warehouse:workforce-scheduling:events:CoverageGapDetected:v1
         data:
           $ref: '#/components/schemas/CoverageGapDetectedData'
+    CoverageEvaluatedEvent:
+      type: object
+      description: The CloudEvents 1.0 envelope of CoverageEvaluated.
+      required:
+      - specversion
+      - id
+      - source
+      - type
+      - subject
+      - time
+      - datacontenttype
+      - dataschema
+      - data
+      properties:
+        specversion:
+          type: string
+          const: '1.0'
+        id:
+          type: string
+          minLength: 1
+          description: 'CloudEvents id (UUID version 4), minted once for the occurrence and stored with the outbox row: a relay retry republishes the same id. Consumers dedupe on it.'
+        source:
+          type: string
+          const: /warehouse/workforce-scheduling
+        type:
+          type: string
+          const: com.warehouse.wms.workforce-scheduling.coverage.CoverageEvaluated
+        subject:
+          type: string
+          minLength: 1
+          description: The coverage key, site/scheduled_shift_id/path_id; also the Kafka message key.
+        time:
+          type: string
+          format: date-time
+          description: When the domain event occurred (UTC).
+        datacontenttype:
+          type: string
+          const: application/json
+        dataschema:
+          type: string
+          const: urn:warehouse:workforce-scheduling:events:CoverageEvaluated:v1
+        data:
+          $ref: '#/components/schemas/CoverageEvaluatedData'
     AssociateShiftStartedEvent:
       type: object
       description: The CloudEvents 1.0 envelope of workforce-management's AssociateShiftStarted (integration form), as this service reads it.

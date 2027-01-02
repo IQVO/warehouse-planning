@@ -11,7 +11,10 @@ package kafka
 // (schedule.SchedulePublished, schedule.AssociateScheduled,
 // schedule.AssociateUnscheduled, workforce-scheduling's ADR 0013) and the
 // coverage event (coverage.CoverageGapDetected, its ADR 0014) and the adherence
-// event (adherence.ScheduleAdherenceMissed, its ADR 0016) are ignored.
+// event (adherence.ScheduleAdherenceMissed, its ADR 0016), the evaluated
+// coverage event (coverage.CoverageEvaluated, its ADR 0023: coverage is
+// workforce-scheduling's concern, not this service's), the time off event and
+// the flex offer events are ignored.
 // The contract is the PINNED copy of workforce-scheduling's own
 // apis/asyncapi.yaml (testdata/workforce-scheduling.asyncapi.yaml, registered
 // in contracts/pinned.json; the pinned-contracts CI job fails when the copy
@@ -41,6 +44,7 @@ const (
 	associateUnsched        = "AssociateUnscheduled"
 	coverageGapDetected     = "CoverageGapDetected"
 	scheduleAdherenceMissed = "ScheduleAdherenceMissed"
+	coverageEvaluatedMsg    = "CoverageEvaluated"
 )
 
 // workforceSchedulingIgnoredTypes are the types documented on the pinned
@@ -59,6 +63,7 @@ var workforceSchedulingIgnoredTypes = []string{
 	"com.warehouse.wms.workforce-scheduling.flexoffer.FlexOfferOpened",
 	"com.warehouse.wms.workforce-scheduling.flexoffer.FlexOfferAccepted",
 	"com.warehouse.wms.workforce-scheduling.flexoffer.FlexOfferClosed",
+	"com.warehouse.wms.workforce-scheduling.coverage.CoverageEvaluated",
 }
 
 // newShiftContractHarness wires the REAL ScheduledShiftConsumer over the memory
@@ -138,7 +143,8 @@ func TestPinnedChannelEveryMessageConsumedOrIgnored_WorkforceScheduling(t *testi
 // are skipped, without an error and with nothing stored, each one on a fresh
 // consumer and once more after a shift was stored.
 func TestRosterEventsIgnored_WorkforceScheduling(t *testing.T) {
-	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected, scheduleAdherenceMissed, "TimeOffApproved", "FlexOfferOpened", "FlexOfferAccepted", "FlexOfferClosed"} {
+	for _, message := range []string{schedulePublished, associateScheduled, associateUnsched, coverageGapDetected, scheduleAdherenceMissed, "TimeOffApproved", "FlexOfferOpened", "FlexOfferAccepted", "FlexOfferClosed",
+		coverageEvaluatedMsg, workRulePolicyMsg} {
 		examples := workforceSchedulingExamples(t, message)
 		if len(examples) == 0 {
 			t.Fatalf("pinned spec carries no example for %s", message)
@@ -146,6 +152,24 @@ func TestRosterEventsIgnored_WorkforceScheduling(t *testing.T) {
 		for _, ex := range examples {
 			t.Run(message+"/"+ex.Name, func(t *testing.T) { assertRosterEventSkipped(t, ex) })
 		}
+	}
+}
+
+// WorkRulePolicyChanged carries the OPTIONAL regular_shift_minutes, absent for a
+// site that defines none: the producer's own examples with and without it are
+// skipped by the real consumer, nothing stored. This service reads neither.
+func TestWorkRulePolicyChangedWithAndWithoutRegularShiftIgnored_WorkforceScheduling(t *testing.T) {
+	with, without := 0, 0
+	for _, ex := range workforceSchedulingExamples(t, workRulePolicyMsg) {
+		if _, ok := ex.Payload["data"].(map[string]any)["regular_shift_minutes"]; ok {
+			with++
+		} else {
+			without++
+		}
+		assertRosterEventSkipped(t, ex)
+	}
+	if with == 0 || without == 0 {
+		t.Fatalf("pinned spec carries %d examples with and %d without regular_shift_minutes, want both", with, without)
 	}
 }
 
